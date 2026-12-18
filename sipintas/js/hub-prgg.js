@@ -15,6 +15,8 @@
    ========================================================================== */
 (function () {
   "use strict";
+  /** Tanggal "YYYY-MM-DD" menurut jam perangkat (WIB), bukan UTC: toISOString() mundur sehari sebelum 07.00 WIB. */
+  const tglLokal = (ms = Date.now()) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
   let A, me = null, dosenCache = null;
   const h = (...a) => A.h(...a);
@@ -444,7 +446,7 @@
           : h("p", { class: "muted", style: { marginTop: "12px" }, text: "Belum ada catatan bimbingan." }));
     }
     function formLog(l) {
-      const hariIni = new Date().toISOString().slice(0, 10);
+      const hariIni = tglLokal();
       const fTgl = h("input", { class: "input", type: "date", value: l ? l.tanggal : hariIni, "aria-label": "Tanggal bimbingan" });
       const fMk = mks.length > 1 ? h("select", { class: "input", "aria-label": "Mata kuliah" },
         mks.map((m) => h("option", { value: m.id, text: m.nama, selected: l ? l.mk_id === m.id : m.urutan === 1 }))) : null;

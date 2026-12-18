@@ -19,6 +19,8 @@
    ========================================================================== */
 (function () {
   "use strict";
+  /** Tanggal "YYYY-MM-DD" menurut jam perangkat (WIB), bukan UTC: toISOString() mundur sehari sebelum 07.00 WIB. */
+  const tglLokal = (ms = Date.now()) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
   /* ------------------------------------------------------------------ util */
   const $ = (s, r = document) => r.querySelector(s);
@@ -162,8 +164,6 @@
       pendaftaran: true,        // kotak masuk pendaftaran Google Form + jadwal massal
       templatePendaftaran: "pendaftaran_skripsi.csv",
       bobotTahap: { proposal: 1, akhir: 3 },
-      jumlahPI: 12,
-      siporto: "https://script.google.com/macros/s/AKfycbxFhuVmsUi0Mb-zpIbvIFUYhRZluiL3G2hYtGzW6EiO0WCMEjSUUeNiEmfxylVrJSpu8w/exec",
       jenjang: "S1", contohNim: "22/493187/TK/54013",
       judulAkhir: "Judul skripsi (seminar akhir)", naskah: "Tautan naskah skripsi",
       // Previu nilai (musyawarah huruf) di halaman penilaian tahap ini; kolom mengikuti urutPreviu
@@ -191,8 +191,6 @@
       jadwalPerMahasiswa: true, // seminar tesis tidak per sesi: tanggal/jam/ruang per mahasiswa
       templatePendaftaran: "pendaftaran_tesis.csv",
       bobotTahap: { proposal: 2, akhir: 5, publikasi: 1 },
-      jumlahPI: 5,
-      siporto: "https://script.google.com/macros/s/AKfycbxyfgnqMxEkeUGf-pWdY-vxaF7aKkCwYS_QeLOFhJKoEQ6-K_vhimgOIy1kanS9exXN/exec",
       jenjang: "S2", contohNim: "24/541053/PTK/15930",
       judulAkhir: "Judul tesis (seminar tesis)", naskah: "Tautan naskah tesis",
       previu: "akhir", urutPreviu: ["proposal", "publikasi", "akhir"], adminKontak: "afiat@ugm.ac.id",
@@ -214,7 +212,7 @@
       STATUS: { bimbingan: "Bimbingan (pra-komprehensif)", komprehensif: "Ujian Komprehensif", seminar1: "Seminar 1", seminar2: "Seminar 2", kelayakan: "Ujian Kelayakan",
         tertutup: "Ujian Tertutup", naskah_akhir: "Naskah Akhir", kinerja: "Kinerja", selesai: "Selesai", batal: "Batal" },
       rumus: "rata-rata semua penilai",
-      bobotTahap: {}, jumlahPI: 0, siporto: null,
+      bobotTahap: {},
       jenjang: "S3", contohNim: "23/530877/STK/01182",
       judulAkhir: "Judul disertasi", naskah: "Tautan naskah disertasi",
       jumlahPb: 3, labelPb: ["Promotor", "Ko-Promotor 1", "Ko-Promotor 2"],
@@ -249,7 +247,7 @@
   /** Modul penilaian per kelompok yang aktif (rute #/kk, #/kp, #/prgg). */
   const modulKelompok = () => ({ kk: KK, kp: KP, prgg: PRGG });
 
-  // Semua modul SIPINTAS. v2 = sudah di Supabase; lainnya masih modul lama (lama.html?page=…)
+  // Semua modul SIPINTAS (semuanya sudah v2 di Supabase; kode v1 dihapus 18 Des 2026)
   const MODUL = [
     { id: "skripsi", foto: "assets/kartu-skripsi.jpeg", nama: "Skripsi", ikon: "S1", accent: "#1b5fd1", v2: true, desc: "Seminar proposal dan seminar akhir skripsi Sarjana Teknik Geodesi." },
     { id: "tesis", foto: "assets/kartu-tesis.jpeg", nama: "Tesis", ikon: "S2", accent: "#805ad5", v2: true, desc: "Seminar proposal, seminar tesis, dan naskah publikasi Magister Teknik Geomatika." },
@@ -451,8 +449,6 @@
       if (m.v2) {
         if (!(isDosen || pantauOf(m.id))) return;
         nav.push(h("a", { href: `#/${m.id}`, class: modul === m.id ? "active" : "", "aria-current": modul === m.id ? "page" : null, text: m.nama }));
-      } else {
-        nav.push(h("a", { href: `lama.html?page=${m.lama[0][0]}`, title: `${m.full || m.nama} (versi lama)` }, m.nama, h("span", { class: "tag", text: "lama" })));
       }
     });
     $("#mainNav").replaceChildren(...nav);
@@ -631,11 +627,7 @@
         pasangFoto(kartu, m.foto);
         return kartu;
       }
-      return h("article", { class: "card module", style: { "--accent": m.accent } },
-        h("div", { class: "module-head" }, h("span", { class: "module-icon", text: m.ikon }),
-          h("div", null, h("h3", { text: m.full ? `${m.nama} — ${m.full}` : m.nama }), h("span", { class: "badge dim", text: "Versi lama · segera diperbarui" }))),
-        h("p", { text: m.desc }),
-        h("div", { class: "links" }, m.lama.map(([key, t]) => h("a", { href: `lama.html?page=${key}`, text: t }))));
+      return null;   // semua modul sudah v2; modul lama (lama.html) dihapus 18 Des 2026
     });
 
     tampil(
@@ -1941,7 +1933,7 @@
       const lines = [head.map(esc).join(",")].concat(rows.map((r) => [r.nim, r.nama, r.pembimbing, STATUS_TA[r.status], r.proposal_tanggal, r.akhir_tanggal,
         ...J.tahap.map((t) => n(r[NILAI_TAHAP[t]])), r.nilai_ta ?? "", r.huruf ?? "", r.judul_akhir || r.judul_proposal].map(esc).join(",")));
       const blob = new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
-      const a = h("a", { href: URL.createObjectURL(blob), download: `Rekap Nilai ${J.nama} ${new Date().toISOString().slice(0, 10)}.csv` });
+      const a = h("a", { href: URL.createObjectURL(blob), download: `Rekap Nilai ${J.nama} ${tglLokal()}.csv` });
       document.body.append(a); a.click(); a.remove();
     }
     const reset = () => { fr.page = 1; isiTabel(); };
@@ -1986,16 +1978,6 @@
         q(SP().from("v_pi").select("pi,rata").eq("tugas_akhir_id", r.tugas_akhir_id).order("pi")),
       ]) : [await q(SP().rpc("rincian_nilai", { p_tugas_akhir_id: r.tugas_akhir_id })), []];
       nilai.sort((a, b) => J.tahap.indexOf(a.tahap) - J.tahap.indexOf(b.tahap) || a.percobaan - b.percobaan);
-      const kirimPI = async () => {
-        const ok = await dialog({ title: "Kirim PI ke SIPORTO?", body: `${J.jumlahPI} nilai Performance Indicator akan ditambahkan sebagai baris baru di sheet SIPORTO. Jangan kirim dua kali untuk mahasiswa yang sama.`, ok: "Kirim" });
-        if (!ok) return;
-        try {
-          const payload = new URLSearchParams({ NIM: r.nim, Nama: r.nama, ...Object.fromEntries(pi.map((p) => [p.pi, Number(p.rata).toFixed(2)])) });
-          const res = await fetch(J.siporto, { method: "POST", body: payload });
-          const j = await res.json().catch(() => ({}));
-          if (j.status === "success" || j.result === "success") toast("PI terkirim ke SIPORTO.", "ok"); else toast("SIPORTO menolak: " + (j.message || res.status), "bad");
-        } catch (e) { toast("Gagal mengirim PI: " + pesanError(e), "bad"); }
-      };
       dlg.replaceChildren(
         h("div", { class: "dlg-body" },
           h("h2", { text: r.nama }), h("p", { class: "muted", text: `${r.nim} · ${r.pembimbing || ""}` }),
@@ -2008,7 +1990,6 @@
           pi.length ? h("p", { class: "small muted", text: "PI: " + pi.map((p) => `${p.pi} ${f2(p.rata)}`).join(" · ") }) : null),
         h("div", { class: "dlg-foot" },
           isAdmin ? h("a", { class: "btn btn-ghost", href: R(`/admin/ta/${r.tugas_akhir_id}`), text: "Buka di admin", on: { click: () => dlg.close() } }) : null,
-          isAdmin && pi.length === J.jumlahPI && r.nilai_ta !== null ? h("button", { class: "btn btn-outline", type: "button", text: "Kirim PI ke SIPORTO", on: { click: kirimPI } }) : null,
           h("button", { class: "btn btn-primary", type: "button", text: "Tutup", on: { click: () => dlg.close() } })));
     } catch (e) {
       dlg.close(); toast(pesanError(e), "bad");
@@ -2058,7 +2039,7 @@
         ...J.tahap.flatMap((t) => [n(r["nilai_" + t]), r["huruf_" + t] || ""]), r.jumlah_publikasi, r.tanggal_tertutup || "",
         r.judul_akhir || r.judul_proposal].map(esc).join(",")));
       const blob = new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
-      const a = h("a", { href: URL.createObjectURL(blob), download: `Rekap Nilai Disertasi ${new Date().toISOString().slice(0, 10)}.csv` });
+      const a = h("a", { href: URL.createObjectURL(blob), download: `Rekap Nilai Disertasi ${tglLokal()}.csv` });
       document.body.append(a); a.click(); a.remove();
     }
     const reset = () => { fr.page = 1; isiTabel(); };
@@ -2321,7 +2302,7 @@
     const fLink = h("input", { class: "input", type: "url", placeholder: "https://drive.google.com/…" });
     const fStatus = h("select", { class: "input" }, Object.entries(STATUS_TA).filter(([k]) => k !== "batal").map(([k, v]) => h("option", { value: k, text: v })));
     const fJadwal = h("input", { class: "input", type: "date" });
-    const fMulai = h("input", { class: "input", type: "date", value: new Date().toISOString().slice(0, 10) });
+    const fMulai = h("input", { class: "input", type: "date", value: tglLokal() });
 
     async function cek() {
       const nim = normNim(fNim.value);
@@ -2789,7 +2770,7 @@
     }
     // ---- CSV
     const terakhir = rows.length ? rows.reduce((m, r) => (r.waktu > m ? r.waktu : m), rows[0].waktu) : null;
-    const awal = terakhir ? terakhir.slice(0, 10) : new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
+    const awal = terakhir ? terakhir.slice(0, 10) : tglLokal(Date.now() - 60 * 864e5);
     const fSejak = h("input", { class: "input", type: "date", value: awal, "aria-label": "Hanya respons sejak" });
     const fFile = h("input", { class: "input", type: "file", accept: ".csv,.tsv,.txt,text/csv", "aria-label": "File CSV" });
     const fTeks = h("textarea", { class: "input", rows: 5, "aria-label": "Tempel isi CSV",
@@ -2815,7 +2796,7 @@
         const pilahTahap = !!J.formTunggal && peta.daftar >= 0;
         const tahapDari = (v) => { const x = String(v || "").toLowerCase(); return !x ? null : /proposal/.test(x) ? "proposal" : /tesis|skripsi|akhir|hasil|pendadaran|disertasi/.test(x) ? "akhir" : null; };
         const sejak = fSejak.value ? new Date(fSejak.value + "T00:00:00+07:00").getTime() : 0;
-        const hariIni = new Date().toISOString().slice(0, 10) + "T00:00:00+07:00";
+        const hariIni = tglLokal() + "T00:00:00+07:00";
         const ambil = (r, i) => (i >= 0 ? String(r[i] ?? "").trim() : "");
         let lama = 0, tanpaWaktu = 0, kosong = 0, tanpaTahap = 0;
         const data = [];
@@ -3290,7 +3271,7 @@
         const salin = penguji.filter((p) => p.peran !== slot).map((p) => ({ ujian_id: baru.id, peran: p.peran, orang_id: p.orang_id }));
         if (salin.length) await q(SP().from("penguji").upsert(salin, { onConflict: "ujian_id,peran" }));
         const statusBaru = u.tahap === "proposal" ? "seminar_proposal" : u.tahap === "akhir" ? "seminar_akhir" : null;
-        const catatan = [t.catatan_admin, `${tgl(new Date().toISOString().slice(0, 10))}: ${TAHAP[u.tahap]} ulang (percobaan ke-${next}) — ${alasan}`].filter(Boolean).join("\n");
+        const catatan = [t.catatan_admin, `${tgl(tglLokal())}: ${TAHAP[u.tahap]} ulang (percobaan ke-${next}) — ${alasan}`].filter(Boolean).join("\n");
         await q(SP().from("tugas_akhir").update({ ...(statusBaru && STATUS_TA[statusBaru] ? { status: statusBaru } : {}), catatan_admin: catatan }).eq("id", t.id));
         toast(`Percobaan ke-${next} dibuat. Atur tanggal & penguji, lalu simpan.`, "ok"); muatUlang();
       } catch (e) { toast(pesanError(e), "bad"); }
@@ -3739,7 +3720,7 @@
       const lines = [head.map(esc).join(",")].concat(saring().map((r) => [r.nim, r.nama, r.angkatan, STATUS_TA[r.status] || r.status, r.pembimbing, r.jumlah,
         r.terakhir, r.hari_sejak, r.progres, r.belum_ditanggapi, r.judul].map(esc).join(",")));
       const blob = new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
-      const a = h("a", { href: URL.createObjectURL(blob), download: `Log Bimbingan ${J.nama} ${new Date().toISOString().slice(0, 10)}.csv` });
+      const a = h("a", { href: URL.createObjectURL(blob), download: `Log Bimbingan ${J.nama} ${tglLokal()}.csv` });
       document.body.append(a); a.click(); a.remove();
     }
     const total = rows.reduce((a, r) => a + Number(r.jumlah || 0), 0);

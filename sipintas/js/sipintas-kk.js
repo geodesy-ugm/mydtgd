@@ -12,6 +12,8 @@
    ========================================================================== */
 (function () {
   "use strict";
+  /** Tanggal "YYYY-MM-DD" menurut jam perangkat (WIB), bukan UTC: toISOString() mundur sehari sebelum 07.00 WIB. */
+  const tglLokal = (ms = Date.now()) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
   window.SipintasKK = function buatModulKK(api) {
     const { h, $, $$, toast, dialog, pesanError, tampil, memuat, halamanError, kepala, kembali, pager, potong, f2, bulat2, tgl, q, SP } = api;
@@ -383,7 +385,7 @@
       }
       function csv() {
         const rows = saring();
-        unduhCsv(`Rekap Nilai Kemah Kerja ${aktif.kode.replace("/", "-")} ${new Date().toISOString().slice(0, 10)}.csv`,
+        unduhCsv(`Rekap Nilai Kemah Kerja ${aktif.kode.replace("/", "-")} ${tglLokal()}.csv`,
           ["Kelompok", "Lokasi", "NIM", "Nama", "Status", ...komp.map((k) => `${k.nama} (${Number(k.bobot)}%)`), "Nilai Akhir", "Huruf"],
           rows.map((r) => [r.kelompok_no, r.lokasi, r.nim, r.nama, r.status, ...komp.map((k) => { const x = nilaiK(r, k); return x.terisi ? Number(x.nilai).toFixed(2) : ""; }),
             r.nilai_akhir ?? "", r.huruf ?? ""]));

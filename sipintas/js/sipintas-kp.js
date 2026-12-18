@@ -12,6 +12,8 @@
    ========================================================================== */
 (function () {
   "use strict";
+  /** Tanggal "YYYY-MM-DD" menurut jam perangkat (WIB), bukan UTC: toISOString() mundur sehari sebelum 07.00 WIB. */
+  const tglLokal = (ms = Date.now()) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
   window.SipintasKP = function buatModulKP(api) {
     const { h, $, $$, toast, dialog, pesanError, tampil, memuat, halamanError, kepala, kembali, pager, potong, f2, tgl, q, SP } = api;
@@ -777,7 +779,7 @@
       }
       function csv() {
         const rows = saring();
-        unduhCsv(`Rekap Nilai KP ${aktif.kode.replace("/", "-")} ${new Date().toISOString().slice(0, 10)}.csv`,
+        unduhCsv(`Rekap Nilai KP ${aktif.kode.replace("/", "-")} ${tglLokal()}.csv`,
           ["Kelompok", "NIM", "Nama", "Status", "Instansi", "Dosen Pembimbing", "Tanggal Mulai", "Tanggal Selesai", "Judul Realisasi",
             ...komp.map((k) => `${k.peran_penilai || k.nama} (${Number(k.bobot)}%)`), "Nilai Akhir", "Huruf", "Tanggal Penilaian"],
           rows.map((r) => [r.kelompok_no, r.nim, r.nama, r.status, r.instansi, r.pembimbing_nama, r.tanggal_mulai, r.tanggal_selesai, r.judul_realisasi,

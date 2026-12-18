@@ -16,6 +16,8 @@
    ========================================================================== */
 (function () {
   "use strict";
+  /** Tanggal "YYYY-MM-DD" menurut jam perangkat (WIB), bukan UTC: toISOString() mundur sehari sebelum 07.00 WIB. */
+  const tglLokal = (ms = Date.now()) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
   window.SipintasPRGG = function buatModulPRGG(api) {
     const { h, $, $$, toast, dialog, pesanError, tampil, memuat, halamanError, kepala, kembali, pager, potong, f2, tgl, q, SP } = api;
@@ -442,7 +444,7 @@
       }
       function csv() {
         const rows = saring();
-        unduhCsv(`Rekap Nilai ${mk.nama} ${aktif.kode.replace("/", "-")} ${new Date().toISOString().slice(0, 10)}.csv`,
+        unduhCsv(`Rekap Nilai ${mk.nama} ${aktif.kode.replace("/", "-")} ${tglLokal()}.csv`,
           ["Mata Kuliah", "Kelompok", "Judul", "Pembimbing", "NIM", "Nama", "Status", ...komp.map((k) => `${k.peran_penilai || k.nama} (${Number(k.bobot)}%)`), "Nilai Akhir", "Huruf"],
           rows.map((r) => [mk.nama, r.kelompok_no, r.judul, r.pembimbing_nama, r.nim, r.nama, r.status,
             ...komp.map((k) => { const x = nilaiK(r, k); return x.terisi ? Number(x.nilai).toFixed(2) : ""; }), r.nilai_akhir ?? "", r.huruf ?? ""]));
