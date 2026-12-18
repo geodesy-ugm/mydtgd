@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <title>Lapor Geodesi</title>
+  <script>
+    // Tautan lama (home.html?page=…) → rute Lapor Geodesi v2
+    (function () {
+      var p = new URLSearchParams(location.search).get("page");
+      var r = { laporsendiri: "#/", buataduan: "#/aduan", aspirasi: "#/aspirasi", dosentransparansi: "#/transparansi/masuk",
+                ajukantransparansi: "#/transparansi/ajukan", pantautransparansi: "#/transparansi/pantau",
+                hasiltransparansi: "#/transparansi/hasil" };
+      location.replace("./" + (r[p] || location.hash || ""));
+    })();
+  </script>
+  <meta http-equiv="refresh" content="0; url=./">
+</head>
+<body><p>Lapor Geodesi sudah pindah. <a href="./">Buka Lapor Geodesi</a>.</p></body>
+</html>

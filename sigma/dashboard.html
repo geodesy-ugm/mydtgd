@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <title>SIGMA</title>
+  <script>
+    // Tautan lama (dashboard.html?page=…) → rute SIGMA v2
+    (function () {
+      var p = new URLSearchParams(location.search).get("page");
+      var r = { databaseAlumni: "#/data/alumni", databaseNonAlumni: "#/data/mitra", buatNewsletter: "#/newsletter/baru", kirimBroadcast: "#/kirim" };
+      location.replace("./" + (r[p] || location.hash || ""));
+    })();
+  </script>
+  <meta http-equiv="refresh" content="0; url=./">
+</head>
+<body><p>SIGMA sudah pindah. <a href="./">Buka SIGMA</a>.</p></body>
+</html>

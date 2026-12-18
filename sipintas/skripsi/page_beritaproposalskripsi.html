@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" type="image/png" href="../assets/logo.png">
+  <title>Berita Acara Penilaian Proposal Skripsi</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+  <style>
+    .inline-field {
+      border: none;
+      border-bottom: 1px dashed #6c757d;
+      background: transparent;
+      padding: 0 4px;
+      display: inline-block;
+      min-width: 50px;
+    }
+    #tempat {
+    min-width: 150px; /* starting width */
+    }
+    .inline-field:focus {
+      outline: none;
+      background-color: #f8f9fa;
+    }
+    .info-label {
+      font-weight: bold;
+    }
+    .info-colon {
+      width: 10px;
+    }
+    .result-option {
+      margin-right: 15px;
+      cursor: pointer;
+    }
+    .col-label {
+    min-width: 300px; /* adjust to taste */
+    }
+    .col-short {
+    width: 50px;
+    text-align: right;
+    }
+    .result-selected {
+      background-color: #cce5ff; /* soft blue */
+      border-radius: 5px;
+    }
+    #loadingOverlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(255,255,255,0.8);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 9999;
+    }
+    .input-group {
+    margin: 20px 0;
+    width: 100%;
+    margin-bottom: 1rem;
+    }
+    #judulProposalSkripsiRevisi,
+    #metode,
+    #penulisan,
+    #saran {
+      width: 100%;
+      max-width: none;
+      box-sizing: border-box;
+      padding: 10px;
+      border-radius: 4px;
+      border: 1px solid #ccc;
+      font-size: 1rem;
+      font-family: inherit;
+      resize: vertical;
+      display: block;
+    }
+  </style>
+</head>
+<body class="p-3">
+
+  <!-- Header -->
+  <div class="card">
+    <div class="card-header bg-primary text-white text-center">
+      <h3 class="mb-0">BERITA ACARA PENILAIAN PROPOSAL Skripsi</h3>
+    </div>
+    <div class="card-body">
+        <!-- Interactive paragraph -->
+        <p class="interactive-paragraph">
+            Pada hari ini 
+            <span id="hari"></span> 
+            tanggal 
+            <input type="date" id="tanggal" class="inline-field">
+            pukul 
+            <select id="jamAwal" class="inline-field"></select>
+            -
+            <select id="jamAkhir" class="inline-field"></select>
+            WIB bertempat di 
+            <input list="ruangOptions" id="tempat" class="inline-field" placeholder="Pilih / isi tempat">
+            <datalist id="ruangOptions">
+                <option value="Ruang Sidang 1"></option>
+                <option value="Ruang Sidang 2"></option>
+                <option value="Ruang Lab CAGE"></option>
+                <option value="Ruang Lab Survei Keteknikan"></option>
+                <option value="Ruang Lab GGGF"></option>
+            </datalist>
+            Departemen Teknik Geodesi FT UGM, telah diselenggarakan penilaian Proposal Skripsi Mahasiswa Program Studi Sarjana Teknik Geodesi, Departemen Teknik Geodesi Fakultas Teknik UGM:
+        </p>
+
+        <!-- Info table -->
+        <table class="table table-borderless mb-4 align-middle w-auto">
+            <tbody>
+            <tr>
+                <td class="info-label">Nama</td>
+                <td class="info-colon">:</td>
+                <td id="nama"></td>
+            </tr>
+            <tr>
+                <td class="info-label">NIM</td>
+                <td class="info-colon">:</td>
+                <td id="nim"></td>
+            </tr>
+            <tr>
+                <td class="info-label">Pembimbing</td>
+                <td class="info-colon">:</td>
+                <td id="pembimbing"></td>
+            </tr>
+            <tr>
+                <td class="info-label">Judul Proposal Skripsi</td>
+                <td class="info-colon">:</td>
+                <td id="judulproposal"></td>
+            </tr>
+            </tbody>
+        </table>
+
+        <!-- Result selection -->
+        <div class="mb-4">
+            <h5 class="fw-bold text-primary mb-3">dengan Hasil Sidang:</h5>
+            <div class="border rounded p-3 bg-light">
+                <div class="form-check mb-2">
+                <input class="form-check-input" type="radio" name="hasil" value="Diterima" id="hasil1">
+                <label class="form-check-label" for="hasil1">Diterima</label>
+                </div>
+                <div class="form-check mb-2">
+                <input class="form-check-input" type="radio" name="hasil" value="Diterima dengan perbaikan" id="hasil2">
+                <label class="form-check-label" for="hasil2">Diterima dengan perbaikan</label>
+                </div>
+                <div class="form-check">
+                <input class="form-check-input" type="radio" name="hasil" value="Tidak diterima" id="hasil3">
+                <label class="form-check-label" for="hasil3">Tidak diterima</label>
+                </div>
+            </div>
+        </div>
+
+        <h5 class="fw-bold text-primary mb-3">Hasil Penilaian:</h5>
+
+        <table class="table table-bordered w-auto">
+        <tbody>
+            <tr>
+            <td class="col-label">Penguji 1 (Pembimbing)</td>
+            <td class="col-short">P1:</td>
+            <td id="nilaiP1">-</td>
+            </tr>
+            <tr>
+            <td class="col-label">Penguji 2 (Anggota)</td>
+            <td class="col-short">P2:</td>
+            <td id="nilaiP2">-</td>
+            </tr>
+            <tr>
+            <td class="col-label">Penguji 3 (Anggota)</td>
+            <td class="col-short">P3:</td>
+            <td id="nilaiP3">-</td>
+            </tr>
+            <tr class="table-primary fw-bold">
+            <td colspan="2">Nilai Akhir<br><small>(0,5 × P1 + 0,25 × P2 + 0,25 × P3)</small></td>
+            <td id="nilaiRekap">-</td>
+            </tr>
+        </tbody>
+        </table>
+
+        <button id="btnLoadNilai" class="btn btn-primary mb-3">Load Nilai</button>
+
+        <div id="timPenguji">
+        <h6 class="fw-bold">Tim Penguji:</h6>
+        <ol>
+            <li id="pembimbingskripsi"></li>
+            <li id="penguji1">-</li>
+            <li id="penguji2">-</li>
+        </ol>
+        </div>
+
+        <h5 class="fw-bold text-primary mb-3">Revisi meliputi:</h5>
+
+        <div class="input-group">
+          <h6 class="fw-bold">Judul:</h6>
+          <textarea id="judulProposalSkripsiRevisi" rows="2"></textarea><br>
+          
+          <h6 class="fw-bold">Metode Penelitian:</h6>
+          <textarea id="metode" rows="5"></textarea><br>
+
+          <h6 class="fw-bold">Teknik Penulisan:</h6>
+          <textarea id="penulisan" rows="5"></textarea>
+
+          <h6 class="fw-bold">Saran-saran lain:</h6>
+          <textarea id="saran" rows="5"></textarea>
+        </div>
+
+        <div class="mt-3 mb-3">
+            <button id="btnPrintBAProposalSkripsi" class="btn btn-primary">Print Berita Acara</button>
+            <button id="btnSaveRevisi" class="btn btn-outline-secondary ms-2">Simpan Catatan Revisi</button>
+            <button id="btnLoadRevisi" class="btn btn-outline-secondary ms-2">Load Catatan Revisi</button>
+        </div>
+
+        <div class="mt-5">
+            <a href="../index.html?page=proposalskripsi" class="btn btn-secondary">
+                <i class="bi bi-arrow-left"></i> Kembali ke Dashboard
+            </a>
+        </div>
+
+        <!-- Loading Overlay -->
+        <div id="loadingOverlay" 
+            style="display:none; position:fixed; top:0; left:0; width:100%; height:100%;
+                    background:rgba(255,255,255,0.8); z-index:2000; 
+                    flex-direction: column; align-items: center; justify-content: center;">
+                    
+            <div class="spinner-border text-primary" role="status">
+                <span class="visually-hidden">Loading...</span>
+            </div>
+
+            <div id="loadingText" style="margin-top: 15px; font-weight: bold; color: #007bff;">
+                Mengirim data ke sistem...
+            </div>
+        </div>
+    </div>
+  </div>
+
+  <script>
+    function getQueryParams() {
+      const params = new URLSearchParams(window.location.search);
+      return {
+        nama: params.get("nama") || "",
+        nim: params.get("nim") || "",
+        pembimbing: params.get("pembimbing") || "",
+        judulproposal: params.get("judulproposal") || ""
+      };
+    }
+
+    function getDayName(dateString) {
+      const days = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
+      return days[new Date(dateString).getDay()];
+    }
+
+    document.addEventListener("DOMContentLoaded", function() {
+      // Populate info table
+      const data = getQueryParams();
+      document.getElementById("nama").textContent = data.nama;
+      document.getElementById("nim").textContent = data.nim;
+      document.getElementById("pembimbing").textContent = data.pembimbing;
+      document.getElementById("judulproposal").textContent = data.judulproposal;
+
+      // Set default date & day
+      const today = new Date();
+      const tanggalInput = document.getElementById("tanggal");
+      tanggalInput.valueAsDate = today;
+      document.getElementById("hari").textContent = getDayName(today);
+
+      // Update day name when date changes
+      tanggalInput.addEventListener("change", function() {
+        document.getElementById("hari").textContent = getDayName(this.value);
+      });
+
+      // Populate jam dropdowns
+      const jamAwal = document.getElementById("jamAwal");
+      const jamAkhir = document.getElementById("jamAkhir");
+      for (let h = 7; h <= 20; h++) {
+        ["00", "30"].forEach(m => {
+          const time = `${String(h).padStart(2, '0')}:${m}`;
+          let opt1 = new Option(time, time);
+          let opt2 = new Option(time, time);
+          jamAwal.add(opt1);
+          jamAkhir.add(opt2);
+        });
+      }
+      // Default time
+      jamAwal.value = "09:00";
+      jamAkhir.value = "11:00";
+    });
+  </script>
+  <script>
+    function showLoading(show) {
+    document.getElementById("loadingOverlay").style.display = show ? "flex" : "none";
+    document.querySelector("#loadingOverlay div:last-child").innerText = "Mengambil data dari sistem...";
+    }
+
+    document.getElementById("btnLoadNilai").addEventListener("click", async () => {
+    const nim = new URLSearchParams(window.location.search).get("nim");
+    if (!nim) {
+        alert("NIM tidak ditemukan di URL.");
+        return;
+    }
+
+    showLoading(true);
+
+    const SHEET_ID = "1THmInPem3cxfB1kJJifuC4C1MMi4cPH3zlFN20grBJA";
+    const API_KEY = "AIzaSyAIMaIBK9yuZFAqkMyx9cOl_o21ohWi588";
+    const url = `https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}/values/Sheet1?key=${API_KEY}`;
+
+    try {
+        const res = await fetch(url);
+        const data = await res.json();
+        const rows = data.values;
+
+        const row = rows.find(r => r[3] && r[3].toString().trim() === nim.toString().trim());
+        if (!row) {
+        alert("Data untuk NIM ini tidak ditemukan.");
+        showLoading(false);
+        return;
+        }
+
+        const nilaiP1 = parseFloat(row[25]) || 0;
+        const nilaiP2 = parseFloat(row[34]) || 0;
+        const nilaiP3 = parseFloat(row[43]) || 0;
+        const nilaiRekap = (0.5 * nilaiP1 + 0.25 * nilaiP2 + 0.25 * nilaiP3).toFixed(2);
+
+        document.getElementById("nilaiP1").textContent = nilaiP1;
+        document.getElementById("nilaiP2").textContent = nilaiP2;
+        document.getElementById("nilaiP3").textContent = nilaiP3;
+        document.getElementById("nilaiRekap").textContent = nilaiRekap;
+
+        document.getElementById("pembimbingskripsi").textContent = row[17] || "-";
+        document.getElementById("penguji1").textContent = row[26] || "-";
+        document.getElementById("penguji2").textContent = row[35] || "-";
+
+    } catch (err) {
+        console.error(err);
+        alert("Gagal memuat data nilai.");
+    } finally {
+        showLoading(false);
+    }
+    });
+    </script>
+    <script src="script_beritaproposalskripsi.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/pizzip@3.1.5/dist/pizzip.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/docxtemplater/3.39.0/docxtemplater.min.js"></script>
+
+</body>
+</html>

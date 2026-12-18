@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>Hub Mahasiswa — SIPINTAS · Teknik Geodesi UGM</title>
+  <link rel="icon" type="image/png" href="assets/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/sipintas.css">
+  <link rel="stylesheet" href="css/sipintas-kp-hub.css">
+  <link rel="stylesheet" href="css/hub-mahasiswa.css">
+  <link rel="stylesheet" href="js/vendor/leaflet-1.9.4/leaflet.css">
+</head>
+<!-- JEMBATAN (pola-jembatan-mydtgd.md): kartu portal "Hub Mahasiswa". Mahasiswa tidak membuka SIPINTAS (khusus penilaian);
+     di sini mereka mendaftar KP (tab KP, aplikasi core kpdaftar) dan PRGG (tab PRGG, aplikasi core prggdaftar), mengelola
+     kelompok, mengisi logbook/log bimbingan, dan mengirim tautan dokumen; tab Skripsi (aplikasi core skripsilog) untuk
+     log bimbingan skripsi yang ditanggapi dosen pembimbing di SIPINTAS. Tiap tab punya akses sendiri sehingga bisa
+     diresmikan terpisah. Data penilaian SIPINTAS tidak dimuat. Status: DRAF — superadmin & mahasiswa uji coba. -->
+<body class="is-loading" data-jembatan="hub">
+  <a class="skip-link" href="#app">Lewati ke konten</a>
+
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="#/" aria-label="Hub Mahasiswa — beranda">
+        <img src="../assets/lambang-ugm-putih-120.png" alt="Lambang UGM" width="35" height="36">
+        <span><strong>Hub Mahasiswa</strong><small>SIPINTAS · Teknik Geodesi UGM</small></span>
+      </a>
+      <nav class="mainnav" id="mainNav" aria-label="Menu Hub Mahasiswa"></nav>
+      <div class="usermenu">
+        <button type="button" class="usertrigger" id="userTrigger" aria-haspopup="true" aria-expanded="false">
+          <span class="avatar" id="userAvatar" aria-hidden="true"></span>
+          <span class="username" id="userName">…</span>
+        </button>
+        <div class="dropdown" id="userDropdown" hidden>
+          <div class="dropdown-head">
+            <strong id="userFull">—</strong>
+            <span id="userEmail">—</span>
+            <span class="role-chips" id="userRoles"></span>
+          </div>
+          <a href="./#/" class="dropdown-item" id="lnkSipintas" hidden>Buka SIPINTAS (admin/penilaian)</a>
+          <a href="../" class="dropdown-item">← Portal MyDTGD</a>
+          <button type="button" class="dropdown-item danger" id="btnLogout">Keluar dari MyDTGD</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main id="app" class="wrap" tabindex="-1" aria-live="polite">
+    <div class="loading-screen"><span class="spinner" aria-hidden="true"></span><p>Memuat Hub Mahasiswa…</p></div>
+  </main>
+
+  <div class="toast-zone" id="toastZone" aria-live="assertive"></div>
+  <dialog class="dialog" id="dialog"></dialog>
+
+  <footer class="site-foot wrap">
+    <span>© <span id="yearNow">2027</span> Departemen Teknik Geodesi FT UGM · Hub Mahasiswa (SIPINTAS) · MyDTGD v2.0</span>
+  </footer>
+
+  <script src="../js/vendor/supabase-2.119.1.js" defer></script>
+  <script src="../js/mydtgd-auth.js" defer></script>
+  <script src="js/vendor/leaflet-1.9.4/leaflet.js" defer></script>
+  <script src="js/sipintas-kp-hub.js" defer></script>
+  <script src="js/hub-prgg.js" defer></script>
+  <script src="js/hub-skripsi.js" defer></script>
+  <script src="js/hub-mahasiswa.js" defer></script>
+</body>
+</html>

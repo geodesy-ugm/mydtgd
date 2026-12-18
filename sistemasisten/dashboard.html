@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <title>Sistem Asisten</title>
+  <script>
+    // Tautan lama (dashboard.html?page=…) → rute Sistem Asisten v2
+    (function () {
+      var p = new URLSearchParams(location.search).get("page");
+      var r = { lihatDaftarMK: "#/mk", lihatPendaftar: "#/pendaftar", monitorAsisten: "#/monitor", monitorThl: "#/monitor-thl",
+                lihatDaftarMKAsisten: "#/lowongan", daftarAsisten: "#/lowongan", lihatStatus: "#/status", asistensi: "#/logbook",
+                buatLogbook: "#/thl", trackerMedia: "#/media" };
+      location.replace("./" + (r[p] || location.hash || ""));
+    })();
+  </script>
+  <meta http-equiv="refresh" content="0; url=./">
+</head>
+<body><p>Sistem Asisten sudah pindah. <a href="./">Buka Sistem Asisten</a>.</p></body>
+</html>

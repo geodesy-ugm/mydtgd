@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>Agenda Ruang DTGD — Layar Kantor</title>
+  <link rel="icon" type="image/png" href="assets/Logo_Geodesi2.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/pesanruang.css">
+  <style>
+    body { display: flex; justify-content: center; min-height: 100vh; position: relative; z-index: 1; }
+    body::before { content: ""; position: fixed; inset: 0; background: url("assets/bg1.jpg") center/cover no-repeat; opacity: .06; z-index: -1; }
+    .list-page { background: rgba(255,255,255,.96); backdrop-filter: blur(5px); padding: 28px 30px; border-radius: var(--radius-lg); width: 100%; max-width: 1200px;
+      border: 1px solid var(--line); box-shadow: var(--shadow); position: relative; display: flex; flex-direction: column; }
+    .tv-kepala { display: flex; align-items: center; gap: 14px; justify-content: center; margin-bottom: 6px; }
+    .tv-kepala img { height: 42px; }
+    .tv-kepala small { display: block; color: var(--gold-600); font-weight: 800; letter-spacing: .14em; text-transform: uppercase; font-size: .7rem; text-align: center; }
+    .tv-nav { display: flex; justify-content: center; align-items: center; gap: 20px; margin: 6px 0 18px; }
+    .tv-nav h2 { margin: 0; color: var(--navy-800); font-size: 1.8rem; font-weight: 800; text-align: center; }
+    .btn-fullscreen { position: absolute; top: 18px; right: 18px; background: #eef1f6; border: none; padding: 10px; border-radius: 10px; cursor: pointer; color: var(--ink-700); }
+    .btn-fullscreen:hover { background: var(--blue-50); color: var(--navy-800); }
+    .tv-jam { position: absolute; top: 22px; left: 26px; font-weight: 800; color: var(--navy-800); font-size: 1.1rem; }
+    .tv-jam small { display: block; color: var(--ink-500); font-weight: 600; font-size: .7rem; }
+    #listTableContainer { flex-grow: 1; overflow-y: auto; max-height: none; }
+    .list-table { min-width: 760px; font-size: .95rem; }
+    .list-table .l-acara { font-size: 1rem; }
+    .list-table .l-ruang { font-size: .9rem; padding: 5px 14px; border: 1px solid var(--blue-100); }
+    .list-table tr.berlangsung td { background: var(--gold-100); }
+    .tv-kaki { text-align: center; color: var(--ink-500); font-size: .75rem; margin-top: 12px; }
+    html { font-size: 16px; }
+    @media (min-width: 1400px) { html { font-size: 20px; } .list-page { max-width: 90vw; padding: 40px; } }
+    @media (min-width: 1900px) { html { font-size: 28px; } .list-page { max-width: 96vw; padding: 50px; } .btn-nav-cal { width: 50px; height: 50px; } }
+    @media (max-width: 768px) { html { font-size: 14px; } .list-page { padding: 16px; } .tv-jam { position: static; text-align: center; } .tv-nav h2 { font-size: 1.3rem; } }
+  </style>
+</head>
+<body>
+  <main class="list-page" id="mainContainer">
+    <div class="tv-jam" id="tvJam" aria-live="off">--:--<small>—</small></div>
+    <button id="btnFullscreen" class="btn-fullscreen" type="button" title="Layar penuh" aria-label="Layar penuh">
+      <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"></path></svg>
+    </button>
+    <div class="tv-kepala">
+      <img src="assets/Logo_Geodesi.png" alt="Logo Teknik Geodesi">
+      <div><small>Agenda Kegiatan Kantor DTGD</small></div>
+    </div>
+    <div class="tv-nav">
+      <button id="listPrev" class="btn-nav-cal" type="button" aria-label="Sebelumnya" style="width:35px;height:35px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 6l-6 6 6 6"/></svg></button>
+      <div>
+        <h2 id="listTitle">Memuat data…</h2>
+        <div id="listRangeText" class="list-range" style="text-align:center">Mohon tunggu</div>
+      </div>
+      <button id="listNext" class="btn-nav-cal" type="button" aria-label="Berikutnya" style="width:35px;height:35px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></button>
+    </div>
+    <div class="list-ctrl">
+      <button id="btnListWeekly" class="btn-tab" type="button">View Mingguan</button>
+      <button id="btnListDaily" class="btn-tab" type="button">View Harian</button>
+      <button id="btnListToday" class="btn-mini" type="button">Hari ini</button>
+      <label class="cek kecil"><input type="checkbox" id="listBerulang"> Tampilkan agenda berulang</label>
+    </div>
+    <div id="listTableContainer"></div>
+    <div class="tv-kaki" id="tvKaki">Diperbarui otomatis tiap 2 menit · <a href="./">Pesan Ruang DTGD</a></div>
+  </main>
+
+  <script src="../js/vendor/supabase-2.119.1.js" defer></script>
+  <script src="../js/mydtgd-auth.js" defer></script>
+  <script src="js/pesanruang-umum.js" defer></script>
+  <script>
+  document.addEventListener("DOMContentLoaded", () => {
+    "use strict";
+    const { BULAN, HARI, iso, dariIso, tambahHari, seninDari, bulanKey, tglPanjang, pad, pesanError, Agenda, htmlList } = window.PR;
+    const $ = (s) => document.querySelector(s);
+    const url = new URLSearchParams(location.search);
+    let mode = url.get("mode") === "daily" ? "daily" : "weekly";
+    // tanpa ?date= halaman mengikuti hari ini (cocok untuk TV yang menyala terus)
+    let ikutHariIni = !/^\d{4}-\d{2}-\d{2}$/.test(url.get("date") || "");
+    let anchor = ikutHariIni ? new Date() : dariIso(url.get("date"));
+    $("#listBerulang").checked = url.get("berulang") === "1";
+
+    function rentang() {
+      if (mode === "weekly") { const a = seninDari(anchor); return [a, tambahHari(a, 6)]; }
+      const d = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate()); return [d, d];
+    }
+    function updateURL() {
+      const q = new URLSearchParams({ mode });
+      if (!ikutHariIni) q.set("date", iso(anchor));
+      if ($("#listBerulang").checked) q.set("berulang", "1");
+      history.replaceState(null, "", "list.html?" + q.toString());
+    }
+    async function render(paksa) {
+      const [a, b] = rentang();
+      $("#listTitle").textContent = mode === "weekly" ? "List Agenda Mingguan" : "List Agenda Harian";
+      $("#listRangeText").textContent = mode === "weekly" ? `${a.getDate()} ${BULAN[a.getMonth()]} — ${b.getDate()} ${BULAN[b.getMonth()]} ${b.getFullYear()}` : tglPanjang(a);
+      $("#btnListWeekly").classList.toggle("active", mode === "weekly");
+      $("#btnListDaily").classList.toggle("active", mode === "daily");
+      try {
+        await Agenda.muat([bulanKey(a), bulanKey(b)], paksa);
+      } catch (e) {
+        $("#listRangeText").textContent = "Gagal memuat data: " + pesanError(e);
+        return;
+      }
+      const rows = Agenda.rentang(a, b).filter((x) => $("#listBerulang").checked || x.tipe !== "berulang");
+      // agenda yang sama di beberapa ruang (mis. UAS III.1–III.7) tampil satu baris; yang sedang berlangsung disorot
+      const now = new Date();
+      $("#listTableContainer").innerHTML = htmlList(rows, { kosong: "Tidak ada agenda pada rentang waktu ini.", sorot: now });
+      $("#tvKaki").firstChild.textContent = `Diperbarui ${pad(now.getHours())}:${pad(now.getMinutes())} · otomatis tiap 2 menit · `;
+    }
+    function geser(n) { ikutHariIni = false; anchor = tambahHari(anchor, mode === "weekly" ? 7 * n : n); updateURL(); render(); }
+    $("#btnListWeekly").onclick = () => { mode = "weekly"; updateURL(); render(); };
+    $("#btnListDaily").onclick = () => { mode = "daily"; updateURL(); render(); };
+    $("#btnListToday").onclick = () => { ikutHariIni = true; anchor = new Date(); updateURL(); render(); };
+    $("#listBerulang").onchange = () => { updateURL(); render(); };
+    $("#listPrev").onclick = () => geser(-1);
+    $("#listNext").onclick = () => geser(1);
+    $("#btnFullscreen").onclick = () => {
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
+      else document.exitFullscreen();
+    };
+    function jam() {
+      const n = new Date();
+      $("#tvJam").innerHTML = `${pad(n.getHours())}:${pad(n.getMinutes())}<small>${HARI[n.getDay()]}, ${n.getDate()} ${BULAN[n.getMonth()]} ${n.getFullYear()}</small>`;
+    }
+    jam(); setInterval(jam, 15000);
+    if (!window.MyDTGD || !MyDTGD.db) { $("#listTitle").textContent = "Modul tidak termuat"; $("#listRangeText").textContent = "Periksa koneksi internet lalu muat ulang."; return; }
+    render();
+    setInterval(() => {
+      if (document.hidden) return;
+      if (ikutHariIni) anchor = new Date();
+      Agenda.bulan.clear();
+      render(true);
+    }, 120000);
+  });
+  </script>
+</body>
+</html>

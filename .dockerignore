@@ -1,0 +1,42 @@
+# --- Git & Version Control ---
+.git
+.gitignore
+
+# --- CI/CD & Pipeline Files ---
+.gitlab-ci.yml
+.github
+
+# --- Dokumentasi ---
+*.md
+README.md
+
+# Folder cache, node_modules
+node_modules
+dist
+build
+npm-debug.log
+.DS_Store
+
+# --- Docker itu sendiri ---
+Dockerfile
+.dockerignore
+docker-compose*
+
+# --- Backup/Temporary ---
+*.bak
+*.bak*
+*.tmp
+temp/
+
+# --- MyDTGD v2: jangan ikut ke image web (tidak boleh bisa diakses publik) ---
+# skema database, skrip uji & impor Supabase
+supabase/
+# arsip kerja, kredensial, data pribadi (juga sudah di .gitignore)
+.vscode
+Claude outputs/
+Data Alumni/
+**/*.xlsx
+**/*.xls
+**/*.tgz
+# CATATAN: *.csv sengaja TIDAK dikecualikan — sipintas/assets/template/*.csv dan
+# siporto/assets/template/*.csv adalah template unduhan yang dipakai aplikasi.

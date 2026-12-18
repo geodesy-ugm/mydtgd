@@ -1,0 +1,488 @@
+# MyDTGD Core — Supabase
+
+Database tunggal MyDTGD v2.0 (project `mydtgd-core`, akun geodesi@ugm.ac.id, region Singapore).
+Panduan lengkap & keputusan desain: Project doc `claude/sipintas-skripsi-supabase.md`.
+
+## Urutan menjalankan (SQL Editor → New query → tempel → Run)
+
+1. `migrations/20261119000100_core.sql` — schema `core` (orang, dosen, mahasiswa, akses, audit) + fungsi keamanan `private.*` + hook pendaftaran
+2. `migrations/20261119000200_sipintas.sql` — schema `sipintas` (tugas_akhir, ujian, penguji, rubrik, penilaian, catatan) + view rekap + RPC
+3. `migrations/20261119000300_rls_grants.sql` — GRANT minimum + Row Level Security
+4. `migrations/20261119000400_seed_referensi.sql` — katalog aplikasi, rubrik proposal (7) & akhir (12), bobot, skala huruf
+5. `migrations/20261119000500_aturan_skripsi.sql` — ketua sidang skripsi = pembimbing utama, level akses `pemantau`, butir kosong data lama
+8. `migrations/20261119000600_akses_per_jenis.sql` — akses SIPINTAS per jenis (skripsi/tesis/disertasi), view & RPC untuk UI v2 (jalankan setelah impor)
+
+## Impor data (sekali, dari spreadsheet)
+
+6. `_impor_lokal/06_impor_core.sql` — dosen, tendik, mahasiswa, akses awal
+7. `_impor_lokal/07_impor_skripsi.sql` — 156 skripsi, ujian, penilaian, catatan revisi (aman dijalankan ulang)
+
+`_impor_lokal/` berisi data pribadi & nilai: diabaikan Git (`.gitignore`), **hapus setelah impor berhasil** dan jangan
+ikut di-upload ke server. Untuk membuat ulang dari spreadsheet terbaru: `tools/bangun_impor.py` (lihat docstring).
+
+Setelah itu: **Data API → Exposed schemas** tambahkan `core` dan `sipintas` (jangan `private`).
+
+## Aturan keamanan
+
+- Di frontend hanya **Project URL** + **publishable key** (`sb_publishable_…`). Aman karena RLS.
+- **Secret key / service_role key dan password database tidak boleh** masuk ke kode, Git, atau folder web.
+- Nilai hanya bisa ditulis lewat `rpc('kirim_nilai')`; tidak ada INSERT/UPDATE langsung dari browser.
+
+## Pengujian lokal
+
+UI end-to-end: `tests/uji_lokal.sh` (bangun DB uji), `tests/pgrest_mini.py` (emulator PostgREST + server statis),
+`tests/uji_ui.py` (Chrome headless: admin tambah skripsi → jadwal → penguji → 3 dosen menilai → berita acara →
+buka kunci & input atas nama → pemantau/afiat/mahasiswa/superadmin).
+
+`tests/` berisi simulasi lingkungan Supabase + skenario RLS (data dummy). Diuji di PostgreSQL 16:
+dosen lain ditolak, nilai terkunci tidak bisa dikirim ulang, skor di luar 0–100 ditolak,
+mahasiswa tidak melihat butir nilai, tendik biasa tidak melihat apa pun, admin SIPINTAS bisa
+mengelola, `anon` tidak punya akses schema. Rumus menghasilkan angka yang sama dengan sheet
+(contoh: 80,14 / 79,57 / 80,00 → proposal 79,96; akhir 76,02 dari (2A+2B+C)/5).
+
+
+## SIPINTAS Tesis (19 Nov 2026)
+
+Desain & keputusan: Project doc `claude/sipintas-tesis-supabase.md`.
+
+9. `migrations/20261119000700_ringkasan_nilai.sql` (bila belum)
+10. `migrations/20261119000800_tesis.sql` — tahap `publikasi`, Penguji 2 = Pembimbing utama untuk tesis (bobot 0,5),
+    tabel `publikasi` + skor tempat publikasi, skala huruf per jenis, `v_rekap` generik (NA tesis = (2P+5S+1Pub)/8),
+    rubrik tesis. Rekap skripsi tidak berubah (diuji: 156 baris identik).
+11. `_impor_lokal/09_impor_tesis.sql` — dibuat oleh `tools/bangun_impor_tesis.py` (lihat docstring) dari
+    `tools/data/Penilaian Tesis*.xlsx` + `Catatan Tesis*.xlsx` + `dosen.csv`. Aman dijalankan ulang (hanya menghapus tesis impor).
+
+**Perhatian setelah file 08:** jangan menjalankan ulang `04_seed_referensi.sql` dan `07_impor_skripsi.sql` versi lama
+(07 lama menghapus SEMUA baris `impor_sheet` termasuk tesis, dan memakai trigger lama `trg_cek_ketua`). Bila skripsi perlu
+diimpor ulang, bangun ulang 07 dengan `tools/bangun_impor.py` (sudah diperbaiki: hanya menghapus skripsi, trigger baru).
+
+Uji: `tests/02_uji_tesis.sql` (alur admin tesis → 3 tahap → rekap, RLS per jenis) — jalankan pada DB uji berisi impor core.
+
+## SIPINTAS Kemah Kerja (20 Nov 2026)
+
+Desain & keputusan: Project doc `claude/sipintas-kk-supabase.md`.
+
+12. `migrations/20261120000100_kemah_kerja.sql` — tabel `kk_periode`, `kk_komponen`, `kk_butir`, `kk_kelompok`, `kk_anggota`,
+    `kk_penilaian`, `kk_nilai` + view `v_kk_*` + RPC `kk_kirim_nilai`, `kk_impor_kelompok` (CSV), `kk_impor_nilai` (eLOK),
+    `kk_buka_kunci`, `kk_atur_komponen`, `kk_buat_periode`, `kk_kunci_periode`; skala huruf `kk`; cakupan akses `kk`;
+    periode 2025/2026 + rubrik; sigitm@ = admin KK.
+13. `_impor_lokal/11_impor_kk.sql` — dibuat oleh `tools/bangun_impor_kk.py` dari `tools/data/Penilaian Kemah Kerja - Sheet1.json`
+    + `dosen.csv`. Aman dijalankan ulang (selama periode belum dikunci). Laporan: `_impor_lokal/laporan_impor_kk.md`.
+
+Template CSV untuk tendik: `sipintas/assets/template/kk_kelompok.csv` dan `kk_nilai_elok.csv` (pemisah `;` atau `,`).
+
+Uji: `tests/uji_kk_db.sh` (bangun DB lengkap + KK, lalu `tests/04_uji_kk.sql`). Glob di `uji_lokal_db.sh` kini `*1119000x00*`
+agar tidak ikut menjalankan migrasi 20261120….
+14. `migrations/20261120000200_kk_keputusan.sql` — keputusan 20 Nov 2026: pemantau KK (herisutanta@, cecep.pratama@),
+    skor 0 dari sheet = kosong (dihapus; 9 penilaian kelompok kembali draf). Nilai resmi = hitung ulang (v_kk_rekap).
+    `11_impor_kk.sql` versi baru sudah memakai aturan ini (bila impor diulang, tetap jalankan 14 untuk akses pemantau).
+
+UI KK: `sipintas/js/sipintas-kk.js` (rute `#/kk`, `#/kk/nilai/<id>`, `#/kk/rekap`, `#/kk/admin`).
+Uji UI: `python3 tests/uji_ui_kk.py` (emulator `tests/pgrest_mini.py web 8787`) — 33 pemeriksaan.
+
+## SIPINTAS PRGG (20 Nov 2026)
+
+Desain & keputusan: Project doc `claude/sipintas-prgg-supabase.md`.
+
+15. `migrations/20261120000300_prgg.sql` — tabel `prgg_periode`, `prgg_komponen` (pembimbing 50 · penguji1 25 · penguji2 25),
+    `prgg_butir` (11 CPMK, satu rubrik per periode), `prgg_kelompok` (judul + 6 tautan), `prgg_anggota`, `prgg_penilaian`, `prgg_nilai`
+    + view `v_prgg_*` (termasuk `v_prgg_pi` untuk SIPORTO) + RPC `prgg_kirim_nilai`, `prgg_impor_kelompok` (CSV), `prgg_simpan_kelompok`
+    (judul/tautan oleh admin atau pembimbing), `prgg_buka_kunci`, `prgg_atur_komponen`, `prgg_buat_periode`, `prgg_kunci_periode`;
+    skala huruf `prgg`; satu dosen satu peran per kelompok (constraint trigger deferred); periode 2025/2026 + rubrik;
+    sigitm@ = admin PRGG, cecep.pratama@ = pemantau PRGG.
+16. `_impor_lokal/12_impor_prgg.sql` — dibuat oleh `tools/bangun_impor_prgg.py` dari `tools/data/Penilaian PRGG - Sheet1.json`
+    + `dosen.csv`. Aman dijalankan ulang (selama periode belum dikunci). Laporan: `_impor_lokal/laporan_impor_prgg.md`.
+
+Template CSV untuk tendik: `sipintas/assets/template/prgg_kelompok.csv` — sejak 22 Nov hanya `kelompok;nim;nama;email;judul`
+(lihat bagian PRGG I & II di bawah).
+
+Uji: `tests/uji_prgg_db.sh` (bangun DB lengkap + KK + PRGG, lalu `tests/05_uji_prgg.sql` dan regresi `04_uji_kk.sql`).
+
+## SIPINTAS Kerja Praktik (20 Nov 2026)
+
+Desain & keputusan: Project doc `claude/sipintas-kp-supabase.md`.
+
+17. `migrations/20261120000400_kerja_praktik.sql` — tabel `kp_periode`, `kp_komponen` (pembimbing 60 · instansi 40),
+    `kp_butir` (6 + 8 CPMK), `kp_kelompok` (pembimbing, instansi, tanggal, judul, tautan), `kp_anggota`, `kp_penilaian`,
+    `kp_nilai`, `kp_penilai_instansi` (nama/bukti pembimbing lapangan per mahasiswa), `kp_respon_instansi` (respons Google Form)
+    + view `v_kp_*` + RPC `kp_kirim_nilai`, `kp_respon_kelompok`, `kp_impor_kelompok` (CSV), `kp_impor_respon` (CSV respons form),
+    `kp_tautkan_respon`, `kp_buat_token_gform`, `kp_simpan_kelompok`, `kp_buka_kunci`, `kp_atur_komponen`, `kp_buat_periode`,
+    `kp_kunci_periode`; schema `gerbang` (webhook Google Form bertoken); skala huruf `kp`; periode 2025/2026 + rubrik;
+    sigitm@ = admin KP, cecep.pratama@ = pemantau KP.
+18. `_impor_lokal/13_impor_kp.sql` — dibuat oleh `tools/bangun_impor_kp.py` dari `tools/data/Penilaian KP - Sheet2.json` (2025/2026),
+    `Penilaian KP - Sheet1.json` (2026/2027), `Form Penilaian Instansi KP - Responses.json` + `dosen.csv`.
+    Aman dijalankan ulang (selama periode belum dikunci). Laporan: `_impor_lokal/laporan_impor_kp.md`.
+
+Setelah migrasi 17: **Data API → Exposed schemas** tambahkan `gerbang` (hanya berisi webhook bertoken) bila ingin respons
+Google Form masuk otomatis; skrip GAS: `tools/gas/kp_form_instansi_webhook.gs`. Tanpa webhook, admin KP dapat mengunggah
+CSV respons (template `sipintas/assets/template/kp_respon_instansi.csv`).
+
+Template CSV kelompok: `sipintas/assets/template/kp_kelompok.csv`. Uji: `tests/uji_kp_db.sh` (DB lengkap + KP,
+`tests/06_uji_kp.sql` 68 pemeriksaan, regresi PRGG & KK).
+
+### Keputusan & UI KP v2 (20 Nov 2026)
+
+19. `migrations/20261120000500_kp_keputusan.sql` — No 28 Nicholas: skor 0 butir 5 Dosen = belum diisi → dihapus, penilaian
+    kel. 11 kembali draf. (`tools/bangun_impor_kp.py` kini `NOL_TUNGGAL = 'kosong'`; NIM Alfian 19/446538 dikonfirmasi.)
+20. UI: `sipintas/js/sipintas-kp.js` (Penilaian Saya, formulir Dosen/Instansi + "Muat dari Google Form", Rekap, Admin:
+    kelompok & pembimbing, upload CSV, respons Google Form + token webhook, komponen & rubrik). Uji UI:
+    `tests/uji_ui_kp.sh` (67 pemeriksaan; perlu salinan web dengan `js/mydtgd-auth.js` versi uji → localhost:8787).
+
+## Kemah Kerja — kinerja, penilai interaktif, peta lokasi (22 Nov 2026)
+
+15. `migrations/20261122000100_kk_kinerja_lokasi.sql` (jalankan setelah 20261120000600):
+    * Kinerja: policy baca kk_kelompok/kk_anggota/kk_nilai berbasis himpunan (dihitung sekali per query) + RPC
+      `kk_rekap(periode)`. Uji 7 periode (±51 ribu skor): rekap 18,7 detik → ±35 ms; halaman rekap ±0,4 detik.
+    * CSV kelompok hanya `kelompok, nim, nama, email`; penilai lewat RPC `kk_atur_penilai` (tab "Atur penilai").
+    * Lokasi: tabel `kk_lokasi_set`, `kk_lokasi` (GeoJSON WGS84), `kk_periode.lokasi_set_id`, `kk_kelompok.lokasi_id`;
+      RPC `kk_simpan_lokasi_set`, `kk_pakai_lokasi_set`, `kk_atur_lokasi`, `kk_hapus_lokasi_set`.
+UI: `sipintas/js/sipintas-kk.js` + pustaka `sipintas/js/vendor/leaflet-1.9.4/` (peta) dan `geo-bundle-1.min.js`
+(hyparquet + proj4, dimuat hanya saat membaca GeoParquet/konversi koordinat).
+Contoh file lokasi: `tests/data_geo/`. Uji: `tests/uji_kk_db.sh` (SQL) dan `tests/uji_ui_kk.py` (46 pemeriksaan).
+
+## Kerja Praktik — kinerja, CSV 4 kolom, atur pembimbing, hapus kelompok/periode (22 Nov 2026)
+
+21. `migrations/20261122000200_kp_kinerja_admin.sql` (jalankan setelah 20261122000100):
+    * Kinerja: policy baca kp_kelompok/kp_anggota/kp_penilaian/kp_nilai/kp_penilai_instansi/kp_respon_instansi berbasis
+      himpunan (`private.kp_kelompok_saya()`, dihitung sekali per query) + indeks + RPC `kp_rekap(periode)`.
+      Uji 9 periode (±1.100 mahasiswa, ±15 ribu skor; `tests/kp_data_besar.sql`): rekap 7,8 detik → ±25 ms.
+    * CSV kelompok hanya `kelompok, nim, nama, email` (kolom lain diabaikan). Pembimbing lewat RPC `kp_atur_pembimbing`
+      (tab "Atur pembimbing", isi massal seperti KK; kelompok yang nilainya sudah final dilewati). Instansi, alamat,
+      tanggal, judul, tautan, keterangan diisi di sistem (dialog kelompok oleh admin, "Ubah data KP" oleh pembimbing).
+    * `kp_hapus_kelompok(kelompok, konfirmasi)` — wajib 'HAPUS' bila sudah ada skor; `kp_hapus_periode(periode, kode)` —
+      wajib mengetik kode periode, periode tidak dikunci. Data mahasiswa & respons Google Form tidak ikut terhapus; audit tercatat.
+22. UI: Rekap KP tanpa kolom nilai/huruf lama; dialog "Perubahan belum disimpan" bergaya (bukan `window.confirm`) di
+    Skripsi, Tesis, Disertasi, KK, KP, PRGG (`konfirmasiTinggalkan` di `sipintas.js`). Muat ulang/tutup tab tetap memakai
+    dialog bawaan browser (tidak dapat diubah tampilannya).
+Uji: `tests/uji_kp_db.sh` (06_uji_kp.sql 81 pemeriksaan + regresi PRGG & KK; `KP_DATA_BESAR=1` untuk data kinerja),
+`tests/uji_ui_kp.sh` (84 pemeriksaan), `tests/uji_ui_konfirmasi.py` (dialog di 6 modul, 30 pemeriksaan).
+
+## PRGG I & II — kinerja, CSV 5 kolom, atur penilai, hapus kelompok/periode (22 Nov 2026)
+
+23. `migrations/20261122000300_prgg_mk_kinerja.sql` (jalankan setelah 20261122000200; aman dijalankan ulang):
+    * Tabel `prgg_mk` (mata kuliah dalam satu periode): periode lama → satu MK `prgg` "PRGG"; periode baru → `prgg1` "PRGG I"
+      (semester 7) & `prgg2` "PRGG II" (semester 8). Kelompok & anggota dipakai bersama; peran, bobot, rubrik/PI, penilaian,
+      nilai akhir & huruf terpisah per MK (bukan rata-rata PRGG I + II). `prgg_komponen`/`prgg_butir` kini punya `mk_id`.
+    * Kinerja: policy baca berbasis himpunan (`private.prgg_kelompok_saya()`, `private.prgg_penilaian_saya()`) + indeks;
+      view `v_prgg_rekap`, `v_prgg_nilai_komponen`, `v_prgg_pi` diganti RPC `prgg_rekap(mk)` dan `prgg_capaian(mk)`.
+      Uji 10 tahun (PRGG I+II, 30 kelompok × 5 mahasiswa per tahun; `tests/prgg_data_besar.sql`): rekap 1,7 detik → ±27 ms.
+    * `prgg_buat_periode(…, p_struktur default 'prgg12')` membuat PRGG I & II (rubrik sementara disamakan, peran tertutup).
+    * CSV kelompok hanya `kelompok, nim, nama, email, judul` (kolom lain diabaikan); sekali unggah untuk PRGG I & II.
+      Pembimbing/penguji lewat RPC `prgg_atur_penilai` (tab "Atur penilai", per MK, isi massal, salin PRGG I → II; nilai
+      final dilewati). Tautan dokumen diisi di sistem (admin: dialog kelompok; pembimbing: "Ubah judul & tautan").
+    * `prgg_hapus_kelompok(kelompok, konfirmasi)` — wajib 'HAPUS' bila sudah ada skor; `prgg_hapus_periode(periode, kode)` —
+      wajib mengetik kode periode, periode tidak dikunci. Data mahasiswa tidak ikut terhapus; audit tercatat.
+24. UI `sipintas/js/sipintas-prgg.js`: pilihan PRGG I | PRGG II di Penilaian Saya & Rekap; rekap tanpa nilai/huruf lama;
+    matriks admin kolom per MK × peran.
+Uji: `tests/uji_prgg_db.sh` (05_uji_prgg.sql 59 pemeriksaan + regresi KP & KK; `PRGG_DATA_BESAR=1` untuk data kinerja),
+`tests/uji_ui_prgg.sh` (78 pemeriksaan), `tests/uji_ui_konfirmasi.py` (30).
+
+## Dokumen Geodesi (22 Nov 2026)
+
+Desain & keputusan: Project doc `claude/dokumen-geodesi-supabase.md`. Berkas tetap di Google Drive resmi Departemen;
+database hanya menyimpan ID berkas Drive (atau URL https untuk tautan eksternal) + metadata.
+
+25. `migrations/20261122000500_dokumen.sql` (setelah 20261122000400; aman dijalankan ulang):
+    * Schema `dokumen`: `kategori` (Panduan, Jaminan Mutu, Peraturan, Tautan Eksternal; `untuk_mahasiswa`, `aktif`),
+      `dokumen` (kode lama dipertahankan, mis. `PANDUAN-005`; tepat satu dari `drive_id`/`url`; `thumbnail_id`; `tag text[]`),
+      `riwayat_versi`. Audit di `core.audit_log`.
+    * RLS: pengguna aplikasi `dokumengeodesi` (dosen & mahasiswa; pengecualian lewat `core.akses`) membaca; mahasiswa hanya
+      kategori `untuk_mahasiswa`; kategori nonaktif hanya tampak untuk admin. `anon` tidak punya akses.
+    * Tulis hanya lewat RPC (admin `dokumengeodesi` / superadmin): `dokumen.simpan(id, data, versi_baru)` — kode otomatis
+      `<PREFIX>-NNN`, ID Drive diekstrak dari tautan, versi baru memindahkan versi lama ke riwayat; `dokumen.hapus(id, kode)` —
+      wajib mengetik kode dokumen; `dokumen.hapus_riwayat(id)`. `dokumen.saya()` untuk profil & hak.
+    * Admin = superadmin + baris `core.akses` level `admin` untuk `dokumengeodesi`. Tiga THL di daftar ADMIN lama sengaja
+      tidak dijadikan admin.
+26. `migrations/20261122000600_impor_dokumen.sql` — 14 dokumen + 4 riwayat (4 baris tanpa ID di sheet = versi lama
+    PANDUAN-005…008). Dibuat oleh `tools/bangun_impor_dokumen.py` dari `tools/data/dokumen_*.json`. Tidak menimpa dokumen
+    yang sudah ada (ON CONFLICT DO NOTHING).
+27. **Data API → Exposed schemas: tambahkan `dokumen`.**
+28. `migrations/20261122000700_dokumen_pemantau.sql` — level `pemantau` (`private.level_dokumen()`): lihat semua kategori
+    (termasuk nonaktif) + halaman Daftar (tabel, CSV), tanpa tambah/ubah/hapus. cecep.pratama@ = pemantau (dari admin).
+    `dokumen.saya()` kini mengirim `pemantau`. UI: "Lihat sebagai dosen/mahasiswa" untuk superadmin/admin/pemantau (hanya
+    tampilan, aturan sama dengan RLS); tabel Kelola berpaginasi 10/25/50/100 per halaman.
+UI: `dokumengeodesi/index.html` + `js/dokumen.js` (rute `#/`, `#/k/<kategori>`, `#/d/<kode>`, `#/d/<kode>/edit|versi`,
+`#/tambah`, `#/kelola`). Login lama dihapus; `home.html` hanya mengalihkan.
+Uji: `psql … -f tests/08_uji_dokumen.sql` setelah `tests/db_dokumen.sh` (41 pemeriksaan RLS/RPC);
+`tests/uji_ui_dokumen.sh` (80 pemeriksaan UI, Chrome headless). `tests/pgrest_mini.py` kini mengembalikan objek untuk RPC
+yang `RETURNS <tabel>` (seperti PostgREST).
+
+## AKURASI (22 Nov 2026)
+
+Desain & keputusan: Project doc `claude/akurasi-supabase.md`. Mengganti spreadsheet *Database Akurasi* (6 sheet), *Status
+Akreditasi*, *Transaksi AKURASI*, 3 GAS, dan login sendiri (*Autentifikasi AKURASI*).
+
+29. `migrations/20261122000800_akurasi.sql` (setelah 20261122000700; aman dijalankan ulang):
+    * Schema `akurasi`: `lamtek` (S1/S2/S3 dalam satu tabel; kolom O Bobot = nilai penuh hasil rumus + `bobot_rumus`,
+      P → `var_kuantitatif text[]`, Q `rumus_indikator` (JS) & R `rumus_kriteria` apa adanya; CHECK: rumus kriteria hanya
+      simbol/angka/operator), `iabee`, `relasi` (IABEExLAMTEK; ID divalidasi trigger per kolom), `tautan_bukti`
+      (Link_Prioritas), `status_akreditasi`, `simulasi` (detail jsonb format lama). Audit di `core.audit_log`.
+    * `core.aplikasi` akurasi: akses dasar → `{dosen}` (semua dosen). Admin awal: cecep.pratama@, hilmiyatiulinnuha01@,
+      mohamad.bagas.s@ (dosen berstatus Admin di sheet lama; dilewati bila belum ada di `core.orang`). 3 THL lama tidak.
+    * RLS: baca = pengguna AKURASI. Tulis hanya RPC: `simpan_simulasi` / `hapus_simulasi` (semua pengguna; hapus = pembuat
+      atau admin), `simpan_relasi(p, p_versi)` (admin; menimpa seluruh matriks, tolak bila versi berubah),
+      `atur_prioritas`, `simpan_tautan`, `simpan_status`, `hapus_status` (admin). `saya()`, `versi_relasi()`.
+    * Teks master & rumus hanya lewat SQL Editor (superadmin): `rumus_indikator` dijalankan di browser setiap pengguna.
+30. `migrations/20261122000900_impor_akurasi.sql` — 173 indikator LAMTEK (S1 39, S2 68, S3 66), 52 item IABEE, 7 grup relasi,
+    4 status, 4 simulasi lama. Dibuat `tools/bangun_impor_akurasi.py` dari `tools/data/akurasi_*` (xlsx agar rumus kolom O
+    ikut terbaca). Koreksi tercatat: rumus LAMTEK_S3_0055 kurang satu kurung tutup di spreadsheet (selalu galat di sistem lama).
+31. **Data API → Exposed schemas: tambahkan `akurasi`.** Spreadsheet *Autentifikasi MyDTGD* tab Aplikasi baris `akurasi`:
+    kolom dosen = `pengguna` (agar kartu AKURASI tampil untuk dosen di portal; lalu `bersihkanCache()`).
+UI: `akurasi/index.html` + `js/hitung.js` + `js/akurasi.js`. Login lama dihapus; `home.html` hanya mengalihkan.
+Uji: `tests/db_akurasi.sh` lalu `psql … -f tests/09_uji_akurasi.sql` (69 pemeriksaan RLS/RPC), `python3 tests/uji_impor_akurasi.py`
+(3.524 pemeriksaan round-trip spreadsheet → DB), `node tests/uji_rumus_akurasi.js` (911: semua rumus, 4 simulasi lama dihitung
+ulang = skor spreadsheet), `tests/uji_ui_akurasi.sh` (72 pemeriksaan UI, Chrome headless).
+
+## SICAPAI (22 Nov 2026)
+
+Desain & keputusan: Project doc `claude/sicapai-supabase.md`. Mengganti spreadsheet *Database TCK DTGD* (Master, 2025, 2026,
+Definisi), 3 GAS (Get/Post Database TCK, GAS SICAPAI) dan login sendiri (`ADMIN_EMAILS`/`PIC_OPTIONS` di `js/config.js`).
+
+32. `migrations/20261122001000_sicapai.sql` (setelah 20261122000900; aman dijalankan ulang):
+    * Schema `sicapai`: `bidang` (3), `periode` ('master' = templat + satu baris per tahun, `terkunci`), `indikator`
+      (kolom A–Q sheet; `capaian`/`persen`/`tercapai` = kolom generated dari TW1–TW4, `target`, `cara_hitung` jumlah|maks),
+      `pic` (banyak PIC per indikator → `core.orang`). Audit di `core.audit_log`.
+    * Admin: fadilasobasita@ (`core.akses` sicapai admin). Akses dasar tetap dosen + tendik; PIC (mis. THL) otomatis boleh membuka.
+    * RLS: baca = pengguna SICAPAI/PIC. Tulis hanya RPC: `simpan_capaian` (PIC indikator tsb. & tahun belum dikunci, atau admin;
+      `p_versi` mencegah dua PIC saling menimpa), `simpan_penugasan`, `simpan_indikator`, `hapus_indikator`, `tandai_tidak_mungkin`,
+      `buat_periode` (salin dari Master/tahun lain), `kunci_periode` (admin), `hapus_periode` (superadmin). `saya()`, `daftar_pic()`,
+      `calon_pic()` (admin).
+33. `migrations/20261122001100_impor_sicapai.sql` — Master 37, 2025 37 (terkunci), 2026 42 indikator + PIC + definisi
+    (dicocokkan per nama). Dibuat `tools/bangun_impor_sicapai.py` dari `tools/data/Database TCK DTGD.xlsx` (xlsx agar rumus
+    kolom L =SUM/=MAX terbaca). Koreksi tercatat: 2026 8b1–8b3 bidang kosong → Pendidikan; 1b 2026 format Rp → jumlah.
+34. **Data API → Exposed schemas: tambahkan `sicapai`.**
+UI: `sicapai/index.html` + `js/hitung.js` + `js/sicapai.js`. Login lama dihapus; `home.html` hanya mengalihkan.
+Uji: `tests/db_sicapai.sh` lalu `python3 tests/uji_impor_sicapai.py` (2.207 pemeriksaan round-trip sel sheet → DB, termasuk
+L/M/N vs kolom hitung), `psql … -f tests/10_uji_sicapai.sql` (67 pemeriksaan RLS/RPC), `node tests/uji_hitung_sicapai.js`
+(476), `tests/uji_ui_sicapai.sh` (79 pemeriksaan UI, Chrome headless).
+
+## Lapor Geodesi (22 Nov 2026)
+
+Desain & keputusan: Project doc `claude/laporgeodesi-supabase.md`. Mengganti *Laporan Pelanggaran DTGD*, *Kumpulan Aspirasi*,
+*Transparansi Geodesi*, *Autentifikasi Lapor Geodesi*, sheet S1 *List MK DTGD*, 4 GAS (semuanya web app anonim tanpa token)
+dan login sendiri Lapor Geodesi.
+
+35. `migrations/20261122001500_laporgeodesi.sql` (setelah 20261122001400; aman dijalankan ulang):
+    * Schema `laporgeodesi`: `pelanggaran` (sesi ujian UTS/UAS + semester + tahun akademik, tanpa pemutihan & self report),
+      `aduan` (antrean verifikasi; pelapor tidak pernah dikembalikan ke admin, tidak diaudit), `aspirasi`, `transparansi`
+      (+ `_dosen` ≤ 3 dosen, `_lampiran` gambar ≤ 60 KB), `mata_kuliah`, `jenis_ref`, `masa_transparansi`.
+    * Admin: nuri_ana@ (`core.akses` laporgeodesi admin) + superadmin. Data pelanggaran: dosen + tendik + pejabat; mahasiswa
+      miliknya. Aspirasi: dibaca admin + pejabat, ditanggapi admin. Transparansi semua & masa: superadmin.
+36. `_impor_lokal/14_impor_laporgeodesi.sql` — 537 pelanggaran (11 sesi ujian Gasal 22/23 – Genap 25/26, 197 mahasiswa, semua
+    cocok di core), 57 transparansi (11 menunggu, 10 gambar), 101 MK. Dibuat `tools/bangun_impor_lapor.py` dari
+    `tools/data/lapor_*.json|tsv`. BERISI DATA PRIBADI: hapus setelah dijalankan.
+37. **Data API → Exposed schemas: tambahkan `laporgeodesi`.**
+UI: `laporgeodesi/index.html` + `css/lapor.css` + `js/lapor.js`. Login lama dihapus; `home.html` hanya mengalihkan.
+Uji: `tests/db_lapor.sh` lalu `psql … -f tests/12_uji_laporgeodesi.sql` (84 pemeriksaan RLS/RPC/impor),
+`tests/uji_ui_laporgeodesi.sh` (56 pemeriksaan UI, Chrome headless).
+
+## SIGMA (23 Nov 2026)
+
+Desain & keputusan: Project doc `claude/sigma-supabase.md`.
+
+- `migrations/20261123000100_sigma.sql` — schema `sigma` (alumni, mitra, pengguna_lulusan, berhenti, newsletter, broadcast, kirim,
+  milis, provinsi, pengaturan) + RPC + gerbang GAS bertoken (`gerbang.sigma_ambil/_lapor/_impor_draf`) + halaman publik
+  berhenti berlangganan (`gerbang.sigma_berhenti`). Pengguna SIGMA lama (6 THL, Cecep, Hilmiyati, akun official) = level pengguna.
+- `_impor_lokal/15_impor_sigma.sql` — dibuat `python supabase/tools/bangun_impor_sigma.py` dari CSV di `_impor_lokal/sigma/`
+  (alumni, non_alumni, user, dosentendik, antrean, log_broadcast). Laporan: `_impor_lokal/laporan_impor_sigma.md`. Sekali jalan.
+- GAS pengirim (akun official): `tools/gas/SIGMA_Pengirim.gs` (petunjuk pasang di kepala file).
+- Data API → Exposed schemas: tambahkan `sigma` (dan `gerbang` bila belum).
+- Uji: `tests/db_sigma.sh` + `tests/13_uji_sigma.sql` (83 pemeriksaan), `tests/uji_gas_sigma.sh` (alur GAS: kuota, BCC, personal),
+  `tests/uji_ui_sigma.sh` (64 pemeriksaan UI). `pgrest_mini.py` kini mendukung `offset` (.range()).
+
+## Pesan Ruang (23 Nov 2026)
+
+Desain & keputusan: Project doc `claude/pesanruang-supabase.md`. Pindah dari project Supabase pribadi (cpgnrpdyudoqktjuvfma,
+tabel `public.pesanan_ruang`) ke schema `pesanruang` di mydtgd-core.
+
+- `migrations/20261123000200_pesanruang.sql` (setelah 20261123000100; aman dijalankan ulang) — `ruang` (20 ruang lama, kapasitas,
+  kelompok, cek_bentrok; "Lainnya" boleh bersamaan), `pengaturan` (jam 07–20, ≥ 5 jam → H-3, CC maks 3, kontak admin, GAS),
+  `seri`, `pesanan` (+ constraint EXCLUDE anti-bentrok, extension btree_gist), `notifikasi` (antrean email) + RPC publik
+  `referensi/agenda/rincian` (anon: tanpa email & CC), `saya/kontak/pesan/ubah/hapus` (dosen & tendik; ubah/hapus milik sendiri),
+  admin `admin_data/simpan_ruang/simpan_pengaturan/kirim_ulang_notifikasi/batalkan_notifikasi`, superadmin `buat_token_gas`,
+  gerbang `pesanruang_ambil/_lapor` (bertoken). Admin = dwi.sapto@ (`core.akses`).
+- `_impor_lokal/16_impor_pesanruang.sql` — dibuat `python supabase/tools/bangun_impor_pesanruang.py tools/data/pesanan_ruang.csv`
+  dari ekspor CSV tabel lama (Table Editor → Export → CSV). Seri dikelompokkan dari order_id, bentrok lama ditandai
+  `bentrok_lama`, ruang tak dikenal → Lainnya. Laporan: `_impor_lokal/laporan_impor_pesanruang.md`. Aman dijalankan ulang.
+- `migrations/20261123000300_pesanruang_admin.sql` — hanifahdwi@ tetap admin (bersama dwi.sapto@), kontak admin diperbarui,
+  `agenda()` lebih cepat (±125 ms → < 10 ms per bulan dengan data asli).
+- `_impor_lokal/16b_hapus_duplikat_pesanruang.sql` (opsional, setelah 16) — hapus bentrok lama yang duplikat persis (input ganda).
+- `migrations/20261126000300_pesanruang_peserta.sql` (26 Nov) — **Peserta/undangan**: tabel `pesanruang.peserta` (tag seluruh dosen,
+  seluruh tendik, dosen per lab, perorangan; kelompok = aturan, bukan daftar email), RPC `atur_peserta` (pemesan & admin; satu/seri;
+  email undangan opsional, notifikasi jenis `undangan`), `agenda()`/`rincian()` + tanda `diundang`/peserta, `core.ringkasan_saya()`
+  menghitung agenda yang dipesan / di-CC / di-tag (Pengingat portal). Uji: `tests/19_uji_pesanruang_peserta.sql` (setelah 14).
+- GAS notifikasi (akun official): `tools/gas/PesanRuang_Notifikasi.gs` (petunjuk pasang di kepala file).
+- Data API → Exposed schemas: tambahkan `pesanruang` (dan `gerbang` bila belum).
+- Uji: `tests/db_pesanruang.sh` + `tests/14_uji_pesanruang.sql` (88 pemeriksaan; impor dari `tests/data_pesanruang/` contoh),
+  `node tests/uji_gas_pesanruang.js` (14), `tests/uji_ui_pesanruang.sh` (57 pemeriksaan UI: anon/TV, dosen, admin, mahasiswa).
+
+
+## Sistem Asisten (23 Nov 2026)
+
+Desain & keputusan: Project doc `claude/sistemasisten-supabase.md`.
+
+- `migrations/20261123000400_sistemasisten.sql` — schema `sistemasisten` (periode, mata_kuliah [sementara → siporto], kelas +
+  kelas_dosen, pendaftaran, logbook, reviu, thl_*, media_pesanan) + RPC; admin nuri_ana@, pemantau THL cecep.pratama@.
+  Lalu Data API → Exposed schemas: tambahkan `sistemasisten`.
+- `_impor_lokal/17_impor_sistemasisten.sql` — dibuat oleh `tools/bangun_impor_sistemasisten.py` dari CSV di
+  `_impor_lokal/sistemasisten/` (unduh tiap tab spreadsheet; nama file bebas). Laporan: `_impor_lokal/laporan_impor_sistemasisten.md`.
+- `migrations/20261123001000_sistemasisten_siporto.sql` — **MK dari SIPORTO** (jalankan setelah siporto 0600–0800): formulir kelas
+  memakai penawaran SIPORTO semester periode (`mk_siporto`), `simpan_kelas` menolak MK di luar penawaran, `kelas.mk_siporto`,
+  RPC admin `sinkron_mk_siporto` (juga dijalankan otomatis di akhir migrasi & di akhir impor 17).
+- Uji (tanpa data pribadi): `tests/db_sistemasisten.sh` lalu `tests/15_uji_sistemasisten.sql` (DB baru) dan
+  `tests/15b_uji_sistemasisten_siporto.sql` (DB baru); UI: `tests/uji_ui_sistemasisten.sh`.
+- `migrations/20261127000100_sistemasisten_eksekutif.sql` — **Dashboard Eksekutif** (Monitor Asisten → tab, superadmin + pejabat
+  `core.eksekutif`): serapan kebutuhan, pendaftaran, pemeriksa kedisiplinan logbook (`private.sa_disiplin`), catatan tindak lanjut
+  (`catatan_disiplin`), masa kuliah per periode + target pertemuan (14). Uji: `data_sistemasisten/eksekutif_uji.sql` lalu
+  `tests/15c_uji_sistemasisten_eksekutif.sql` (DB baru).
+- `migrations/20261128000100_sistemasisten_disiplin_akhir.sql` — aturan pemeriksa dilonggarkan (masukan Sekprodi S1): menumpuk di tengah
+  semester hanya catatan; pelanggaran utama = log susulan di akhir semester (2 minggu kuliah terakhir & sesudahnya); minggu UTS {8,9}
+  tidak dihitung; ukuran baru *tertib tiap pekan*. Pengaturan `minggu_uts`, `minggu_akhir` di Kelola.
+
+## SIPORTO (23 Nov 2026)
+
+Desain & keputusan: Project doc `claude/siporto-supabase.md`. Panduan sinkron MK untuk sistem lain: `supabase/SIPORTO_SINKRON_MK.md`
+(juga Project doc `claude/siporto-sinkron-mk.md`).
+
+- `migrations/20261123000600_siporto.sql` — schema `siporto`: kurikulum (S1-2021 a–k, S1-2026 a–j, S2-2021, S3-2021) + CPL/PI +
+  padanan PI antar-kurikulum, katalog `mata_kuliah` (+ CPMK→PI, PI MK, BoK, padanan MK lama), `penawaran` per semester +
+  `pengampu` (2 dosen per MK), `portofolio` kelas + `asesmen`, `nilai_item`, `capaian_kelas`, `nilai_mahasiswa`. Rumus dihitung di
+  database (`private.sp_hitung`, sama dengan buatPorto.js lama). Admin = superadmin + cecep.pratama@ (`core.akses`).
+  Lalu Data API → Exposed schemas: tambahkan `siporto`.
+- `_impor_lokal/18_impor_siporto_1_katalog.sql` … `_5_cek.sql` — dibuat `python supabase/tools/bangun_impor_siporto.py` dari CSV di
+  `_impor_lokal/siporto/` (Portofolio Prodi S1/S2/S3, Portofolio Mahasiswa S1/S2/S3, List MK, Dosen Pengampu, BoK).
+  Jalankan berurutan 1 → 5 (tiap berkas < 1 MB, aman untuk SQL Editor). Laporan: `_impor_lokal/laporan_impor_siporto.md`.
+- `migrations/20261123000700_siporto_revisi.sql` (setelah 0600) — semester yang dibuka untuk dosen diatur admin (default hanya
+  semester aktif), K2026 S1 berlaku semua angkatan, rekap prodi & time series per semester, nilai di luar 0–100 ditandai +
+  koreksi admin (`siporto.koreksi_nilai`).
+- `migrations/20261123000800_siporto_semester.sql` (setelah 0700) — tabel `siporto.semester` (tambah/ubah/hapus oleh admin, tanggal
+  mulai–selesai; penawaran wajib menunjuk semester, dibuat otomatis bila belum), daftar & detail Portofolio MK untuk dosen hanya
+  MK yang diampu/dibuatnya.
+- Kurikulum 2026 S1: impor dari UI (Kelola → Mata kuliah → Impor batch) memakai `siporto/assets/template/mk_kurikulum2026_S1.csv`.
+- Uji (tanpa data pribadi): `tests/db_siporto.sh` lalu `tests/16_uji_siporto.sql` (111 pemeriksaan: akses, katalog, impor, rumus,
+  dua pengampu, IUP, lensa kurikulum, time series, mahasiswa, ekspor); UI: `tests/uji_ui_siporto.sh` (60 pemeriksaan).
+
+### Lapor Geodesi × SIPORTO (23 Nov 2026)
+
+38. `migrations/20261123001100_laporgeodesi_siporto.sql` (setelah SIPORTO 0600–0800; aman dijalankan ulang): MK transparansi
+    nilai = MK yang **ditawarkan di SIPORTO** pada semester masa transparansi (`private.sp_mk_semester`; Gasal 2026/2027 →
+    `2026-1`), mahasiswa hanya melihat MK jenjangnya; dosen tujuan otomatis = semua pengampu SIPORTO (pilih manual 1–3 bila MK
+    belum punya pengampu). RPC baru `laporgeodesi.mk_semester(p_semester)`; kolom `transparansi.mk_siporto`; daftar MK lama
+    `laporgeodesi.mata_kuliah` jadi arsip (nonaktif) dan `simpan_mata_kuliah` dihapus. Uji: `tests/db_lapor.sh` (kini termasuk
+    SIPORTO + `data_lapor/siporto_uji.sql`) → `12_uji_laporgeodesi.sql` (95 pemeriksaan), `uji_ui_laporgeodesi.sh` (68).
+
+## PRGG — kelola anggota tanpa CSV, tautan per mata kuliah (24 Nov 2026)
+
+25. `migrations/20261124000100_prgg_anggota_tautan.sql` (jalankan setelah 20261122000300; aman dijalankan ulang):
+    * Tabel `prgg_tautan` (kelompok × mata kuliah, 6 tautan). Tautan lama dipindah ke mata kuliah pertama periodenya;
+      kolom `link_*` di `prgg_kelompok` dihapus. Judul tetap satu per kelompok (sama untuk PRGG I & II).
+    * `prgg_simpan_kelompok(kelompok, data, mk)` — judul: admin/pembimbing kelompok; tautan: admin/pembimbing mata kuliah itu.
+    * `prgg_kelola_anggota(kelompok, aksi, data)` — `tambah` (NIM; mahasiswa baru dibuat bila perlu, NIM mirip ditolak),
+      `ubah` (status; nama/email hanya untuk mahasiswa buatan PRGG), `pindah` (ke nomor kelompok lain, dibuat bila belum ada),
+      `keluarkan`. Anggota yang sudah bernilai tidak bisa dipindah/dikeluarkan (tandai "mundur").
+    * `v_prgg_anggota` + kolom `data_prgg`, `ada_nilai`; `v_prgg_kartu` mengambil tautan mata kuliah kartu itu.
+26. UI: dialog kelompok (admin) — judul, tautan PRGG I | PRGG II, catatan, anggota (tambah/ubah/pindah/keluarkan, langsung
+    tersimpan); rincian rekap tanpa tulisan "null"; isi dialog panjang tidak lagi menyusutkan tabel (`.dlg-body > *`).
+Uji: `tests/uji_prgg_db.sh` (05_uji_prgg.sql 90 pemeriksaan + regresi KP & KK; kini juga memuat 20261123000900 untuk uji KK),
+`tests/uji_ui_prgg.sh` (98 pemeriksaan).
+
+## Kerja Praktik — kelola anggota tanpa CSV (24 Nov 2026)
+
+27. `migrations/20261124000200_kp_kelola_anggota.sql` (jalankan setelah 20261122000200; aman dijalankan ulang):
+    * `kp_kelola_anggota(kelompok, aksi, data)` — `tambah` (NIM; mahasiswa baru dibuat bila perlu, NIM mirip ditolak; anggota
+      kelompok lain tanpa nilai dipindah; respons Google Form yang belum tertaut ikut dicocokkan), `ubah` (status, keterangan;
+      nama/email hanya untuk mahasiswa buatan KP), `pindah` (ke nomor kelompok lain, dibuat bila belum ada), `tukar` (dengan
+      anggota kelompok lain), `keluarkan`. Anggota bernilai tidak bisa dipindah/ditukar/dikeluarkan (tandai "mundur"). Data
+      pembimbing instansi milik mahasiswa ikut berpindah. Peringatan bila kelompok tujuan sudah final (perlu buka kunci).
+    * `v_kp_anggota` + kolom `data_kp`, `ada_nilai`.
+28. UI: dialog kelompok (admin) — Data KP (pembimbing, instansi, alamat, tanggal, judul usulan/realisasi, 3 tautan, catatan;
+    tombol "Simpan data KP") + Anggota (tambah/ubah/pindah/tukar/keluarkan, langsung tersimpan); rincian rekap tanpa "null".
+Uji: `tests/uji_kp_db.sh` (06_uji_kp.sql 99 pemeriksaan + regresi PRGG & KK), `tests/uji_ui_kp.sh` (94 pemeriksaan).
+`uji_prgg_db.sh`/`uji_ui_prgg.sh` kini juga memuat migrasi ini (06_uji_kp.sql ikut dijalankan sebagai regresi).
+
+## Kerja Praktik — impor CSV atribut opsional & format pendaftaran Google Form (25 Nov 2026)
+
+29. `migrations/20261125001100_kp_impor_opsional.sql` (jalankan setelah 20261124000200; aman dijalankan ulang):
+    * Kolom baru `kp_kelompok.kontak_instansi` (no. telp instansi / contact person) — ikut di `v_kp_kelompok`, `v_kp_kartu`
+      (dibuat ulang), `kp_simpan_kelompok`, dialog kelompok admin, "Ubah data KP", dan formulir penilaian.
+    * `kp_impor_kelompok` menerima atribut OPSIONAL per kelompok: `instansi, alamat_instansi, kontak_instansi, judul_usulan,
+      pembimbing, tanggal_mulai, tanggal_selesai`. Kosong = data lama dipertahankan. Pembimbing: kode, email, atau nama bergelar
+      (`private.kp_kandidat_dosen`, gelar dibuang). Yang tidak dapat dipakai (pembimbing tak dikenal/ganda, tanggal tak dikenali
+      atau terbalik, terlalu panjang, pembimbing kelompok yang nilainya final) dilewati dengan catatan — tidak menggagalkan impor.
+    * Baris tanpa nomor kelompok dengan `grup` (format pendaftaran Google Form, 1 baris = 1 kelompok) → nomor otomatis:
+      anggota yang sudah berkelompok di periode itu tetap di kelompoknya (unggah ulang tidak menggandakan), selain itu nomor
+      kosong berikutnya. Pratinjau mengembalikan daftar kelompok (`kelompok`) untuk ditampilkan.
+30. UI upload: format dikenali otomatis — daftar kelompok (`kelompok, nim, nama, email` + kolom opsional) atau pendaftaran
+    (`NAMA MHS 1, NIM 1, EMAIL, … NIM 4, INSTANSI TUJUAN, ALAMAT INSTANSI, NO TELP INSTANSI/CONTACT PERSON, JUDUL/TEMA KP,
+    CALON DOSEN PEMBIMBING, TANGGAL MULAI, TANGGAL SELESAI`; kolom lain disebut "diabaikan"); tabel "Pratinjau kelompok";
+    template `assets/template/kp_kelompok.csv` + kolom opsional; "Unduh daftar saat ini" ikut membawa atribut KP.
+Uji: `tests/uji_kp_db.sh` (06_uji_kp.sql 105 pemeriksaan + regresi PRGG & KK), `tests/uji_ui_kp.sh` (101 pemeriksaan).
+
+## SIPINTAS KP — Hub Pendaftaran KP untuk mahasiswa (jembatan, DRAF superadmin) (8 Des 2026)
+
+31. `migrations/20261208001000_kp_hub_pendaftaran.sql` (jalankan setelah 20261125001100; aman dijalankan ulang; ASCII):
+    * Aplikasi core `kpdaftar` → `sipintas/kp.html` dengan `akses_dasar = {}` selama draf: hanya superadmin + mahasiswa uji coba
+      (beri akses "kpdaftar" per orang di Pengguna & Akses). Diresmikan: `update core.aplikasi set akses_dasar = '{mahasiswa}' where id = 'kpdaftar'`.
+    * Tabel (hanya lewat RPC): `kp_daftar` (pengajuan: ketua, status draf/diajukan/revisi/disetujui/berangkat/selesai/ditolak, instansi,
+      alamat, kontak, lat/lng, tanggal, judul, calon & pembimbing, tautan proposal/surat/laporan/poster, kunci anggota, periode, kelompok_id),
+      `kp_daftar_anggota` (diundang/diterima/ditolak/minta_keluar; maks. 4 termasuk ketua), `kp_logbook` (per mahasiswa per minggu,
+      diperiksa dosen + catatan). Audit di `core.audit_log`.
+    * RPC mahasiswa: `kp_hub_saya`, `kp_hub_dosen`, `kp_daftar_buat/undang/batal_undang/respons/kunci/minta_keluar/putus_keluar/
+      serah_ketua/simpan/ajukan/hapus/berangkat/selesai`, `kp_logbook_daftar/simpan/hapus`.
+    * RPC verifikator (sementara superadmin — `private.kp_daftar_admin()`): `kp_daftar_admin_list`, `kp_daftar_beban`,
+      `kp_daftar_putuskan(setujui|revisi|tolak)`. Setujui → `kp_kelompok` + `kp_anggota` dibuat di periode terbuka yang dipilih;
+      lokasi/tanggal/data KP & anggota tersinkron sampai "Siap berangkat"; laporan & poster tersalin ke kelompok saat selesai.
+    * Dosen pembimbing: `kp_logbook_kelompok`, `kp_logbook_periksa` (dari formulir penilaian SIPINTAS).
+32. UI: `sipintas/kp.html` + `js/sipintas-kp-hub.js` + `css/sipintas-kp-hub.css` (berdiri sendiri, `sipintas.js` tidak disentuh);
+    SIPINTAS → Admin KP → tab **Pendaftaran (draf)** (superadmin: periksa, arahkan pembimbing dengan beban dosen, revisi/tolak,
+    peta sebaran, unduh CSV format Google Form); panel **Logbook mingguan** di formulir penilaian KP; kartu portal "Pendaftaran KP"
+    (`js/script.js`, badge Uji coba). Peta memakai `circleMarker` (vendor Leaflet tanpa gambar penanda).
+Uji: `tests/db_kp_hub.sh` + `tests/23_uji_kp_hub.sql` (71 pemeriksaan), `tests/uji_ui_kp_hub.sh` (49 pemeriksaan, tanpa error konsol);
+regresi 06 KP, 22 hub SIRISMA, UI KP (101) lulus.
+
+## SIPINTAS PRGG — Pendaftaran PRGG di Hub Mahasiswa (jembatan, DRAF superadmin) (8 Des 2026)
+
+`migrations/20261208002000_prgg_hub_pendaftaran.sql` (jalankan setelah `20261208001000_kp_hub_pendaftaran.sql`; aman dijalankan ulang):
+- Aplikasi core `prggdaftar` (akses_dasar `{}` = draf) + `kpdaftar.url` → `./sipintas/hub.html#/kp`.
+- Tabel (hanya RPC, audit): `prgg_daftar_atur` (per periode: Tahap I / pemasangan tema / Tahap II dibuka, batas, anggota
+  min–maks, maks. pilihan, catatan), `prgg_daftar` (+`_anggota`; sumber `mandiri`|`tema`), `prgg_tema` (dosen, kuota mahasiswa,
+  1 tema = 1 kelompok), `prgg_bid` (perorangan, prioritas), `prgg_bimbingan` (log bimbingan per mata kuliah).
+- Disetujui/ditetapkan → `prgg_kelompok` (nomor berikutnya, judul) + anggota + pembimbing PRGG I & II; anggota tersinkron;
+  tautan dokumen mahasiswa langsung ke `prgg_tautan`.
+- RPC mahasiswa `hub_mhs_saya`, `prgg_hub_saya/_dosen/_tema`, `prgg_daftar_buat/undang/batal_undang/respons/kunci/minta_keluar/
+  putus_keluar/serah_ketua/simpan/ajukan/hapus/tautan`, `prgg_bid_simpan`, `prgg_bimbingan_daftar/simpan/hapus`;
+  dosen `prgg_tema_saya/simpan/hapus`, `prgg_bimbingan_kelompok/periksa`; verifikator (superadmin) `prgg_daftar_atur_simpan`,
+  `prgg_daftar_admin_data`, `prgg_daftar_beban`, `prgg_daftar_putuskan`, `prgg_tema_tetapkan`, `prgg_tema_batal`.
+UI: Hub Mahasiswa `sipintas/hub.html` (+ `js/hub-mahasiswa.js` kerangka, `js/hub-prgg.js`, `css/hub-mahasiswa.css`; tab KP =
+`js/sipintas-kp-hub.js` sebagai modul; `kp.html` mengalihkan), portal kartu "Hub Mahasiswa" (`mhshub`, tampil bila punya
+`kpdaftar`/`prggdaftar`), SIPINTAS → PRGG → **Tema PRGG** (dosen), Admin PRGG → **Pendaftaran (draf)** (superadmin), log
+bimbingan di formulir pembimbing. `sipintas/index.html` kini memuat `sipintas-kp-hub.css` & `hub-mahasiswa.css`.
+Uji: `tests/db_prgg_hub.sh` + `tests/24_uji_prgg_hub.sql` (95 pemeriksaan), `tests/uji_ui_prgg_hub.sh` (54, tanpa error konsol);
+regresi 23 KP hub, 05 PRGG, UI KP hub (51), UI PRGG (98), UI KP, konfirmasi.
+
+## SIPINTAS KP — Email terima kasih penilaian dosen pembimbing + tanggal penilaian (17 Des 2026)
+
+`migrations/20261217000100_kp_email_penilaian.sql` (jalankan setelah `20261208001000_kp_hub_pendaftaran.sql`; aman dijalankan ulang):
+- `sipintas.kp_email_pengaturan` (sakelar **aktif**, bawaan mati; CC & balas-ke bawaan `sigitm@ugm.ac.id`; nama pengirim; URL),
+  `sipintas.kp_email_antrean` (isi tersalin: kelompok, mahasiswa + nilai dosen, instansi + alamat, pelaksanaan, judul realisasi,
+  tanggal penilaian), `private.kp_email_gerbang` (hash token GAS, detak, kuota, galat). Hanya RPC; pengaturan diaudit.
+- Trigger `trg_kp_email` (kp_penilaian: dikunci false → true, komponen `pembimbing`, dikirim pembimbingnya sendiri) →
+  `private.kp_email_antrekan`; kirim ulang setelah buka kunci = jenis `pembaruan`; gagal menyusun antrean hanya WARNING.
+- RPC admin KP `kp_email_admin/atur/kirim_ulang/batal/buat_token`; formulir `kp_email_status_penilaian`;
+  gerbang (anon + token) `kp_email_ambil`, `kp_email_lapor`.
+- `kp_rekap.tanggal_penilaian` = tanggal penilaian **dosen pembimbing** (dulu tanggal terakhir dosen/instansi) → CSV Rekap.
+GAS: `tools/gas/KP_Email_Penilaian.gs` (akun official; Script Properties SUPABASE_URL, SUPABASE_KEY, KP_EMAIL_TOKEN;
+`cekKoneksi()`, `pasangPemicu()` tiap 5 menit; tanpa deployment web app).
+UI (`sipintas/js/sipintas-kp.js`): Admin KP → tab **Email penilaian** (sakelar, CC, balas-ke, status GAS + token + langkah,
+riwayat: isi, kirim ulang, batalkan); pesan di formulir setelah kirim nilai dosen; rincian Rekap menampilkan **Tanggal penilaian**.
+Uji: `tests/db_kp_email.sh` (06 KP + `27_uji_kp_email.sql`, 42 pemeriksaan), `node tests/uji_gas_kp_email.js` (16),
+`tests/uji_ui_kp_email.sh` (26, tanpa error konsol); regresi UI KP (102), 23 KP hub, 24 PRGG hub lulus.
+
+## SIPINTAS — baris tab tanpa scroll bar: menu "Lainnya" (17 Des 2026)
+
+`sipintas/js/sipintas.js` (`rapikanTab`, `amatiTab`) + `sipintas/css/sipintas.css` (bagian "Tab rapi"): setiap `.tabs` di SIPINTAS
+(Admin KP/KK/PRGG, Rekap, dll.) tidak lagi memakai scroll bar horizontal. Tab yang tidak muat dipindah ke tombol
+**"Lainnya (n) ▾"** di ujung kanan (menu tarik-turun; Escape/klik di luar menutup; panah atas/bawah). Tab aktif selalu tetap terlihat.
+Tab asli hanya disembunyikan, sehingga handler modul tidak berubah; dihitung ulang saat ukuran layar atau tab aktif berubah.
+Uji: `tests/uji_ui_tab_lainnya.py` (34 pemeriksaan: 1600/1280/900/390 px, admin KK/PRGG, tanpa error konsol; jalankan setelah
+`tests/db_kp_hub.sh`). `uji_ui_kp_hub.py` kini membuka tab lewat menu bila tersembunyi (`buka_tab`).

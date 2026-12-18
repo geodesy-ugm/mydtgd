@@ -1,0 +1,57 @@
+/* SIPINTAS — Hub Mahasiswa (hub.html): tab PRGG (hub-prgg.js) + tab Pendaftaran PRGG di Admin PRGG & Tema PRGG dosen.
+   Melengkapi sipintas.css dan sipintas-kp-hub.css (kelas kph-* dipakai bersama dengan tab KP). */
+.hb-tahap { grid-template-columns: repeat(var(--n, 5), minmax(0, 1fr)); }
+@media (max-width: 800px) { .hb-tahap { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.hb-periode { display: flex; flex-wrap: wrap; gap: 14px 24px; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+.hb-periode h2 { margin: 2px 0 2px; }
+.hb-periode-kepala { min-width: 0; }
+.hb-chips { display: flex; gap: 10px; flex-wrap: wrap; }
+.hb-chip { border: 1px solid var(--line); border-radius: 12px; padding: 8px 14px; display: flex; flex-direction: column; min-width: 170px; background: #f8fafc; }
+.hb-chip small { color: var(--ink-500); font-size: 12px; }
+.hb-chip b { font-size: 15px; color: var(--ink-500); }
+.hb-chip.buka { border-color: #bfe5cf; background: var(--green-50); }
+.hb-chip.buka b { color: var(--green-600); }
+
+.hb-jalur-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
+.hb-jalur-grid > .card { margin: 0; }
+@media (max-width: 800px) { .hb-jalur-grid { grid-template-columns: 1fr; } }
+.hb-jalur h2 { margin: 2px 0 6px; }
+.hb-bidku { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.hb-subjudul { margin: 22px 0 10px; font-size: 18px; }
+
+.hb-tema-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
+.hb-tema { display: flex; flex-direction: column; gap: 6px; margin: 0; min-height: 190px; }
+.hb-tema h3 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+.hb-tema p { margin: 0; }
+.hb-tema .hb-desk { white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+.hb-tema-kepala { display: flex; gap: 6px; flex-wrap: wrap; min-height: 22px; }
+.hb-tema.dipilih { border-color: var(--blue-500); box-shadow: 0 0 0 3px rgba(37, 99, 235, .10); }
+.hb-tema.terisi { opacity: .7; }
+
+.hb-pilihan { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.hb-pilihan li { display: flex; gap: 12px; align-items: flex-start; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.hb-no { flex: 0 0 28px; height: 28px; border-radius: 50%; background: var(--blue-600); color: #fff; display: grid; place-items: center; font-weight: 800; font-size: 13px; }
+.hb-pilihan-isi { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.hb-pilihan-isi b { overflow-wrap: anywhere; }
+.hb-geser { display: flex; gap: 2px; }
+
+.hb-dok + .hb-dok { margin-top: 16px; padding-top: 14px; border-top: 1px dashed var(--line); }
+.hb-dok h3 { margin: 0 0 8px; font-size: 15px; }
+
+/* Admin PRGG → tab Pendaftaran (draf) */
+.hb-adm-atur { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; align-items: end; }
+.hb-adm-atur .kk-switch { margin: 0; }
+.hb-peminat { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.hb-peminat li { display: flex; gap: 10px; align-items: center; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); flex-wrap: wrap; }
+.hb-peminat li.tidak { opacity: .55; }
+.hb-peminat li label { display: flex; gap: 8px; align-items: center; flex: 1; min-width: 180px; cursor: pointer; }
+.hb-peminat .hb-alasan { flex-basis: 100%; font-size: 12px; color: var(--ink-500); padding-left: 26px; }
+.hb-adm-tema { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; }
+.hb-adm-tema > .card { margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.hb-adm-tema h3 { margin: 0; font-size: 16px; }
+.hb-seg { margin-top: 18px; flex-wrap: wrap; }
+.hb-seg button { border: 0; background: none; cursor: pointer; padding: 8px 16px; border-radius: 999px; font: inherit; font-weight: 700; font-size: 14px; color: var(--ink-500); }
+.hb-seg button:hover { color: var(--ink-900); }
+.hb-seg button.active { background: #fff; color: var(--navy-800); box-shadow: var(--shadow-sm); }
+.hb-peminat li .badge { white-space: nowrap; }

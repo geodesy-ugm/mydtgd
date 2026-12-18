@@ -1,0 +1,14 @@
+id,created_at,order_id,hari,tanggal,waktu_mulai,waktu_selesai,acara,pic_kegiatan,jumlah_partisipan,ruang,email_pic,tipe_pesanan,cc
+1,2026-08-01 08:00:00+00,DTGD-1754000000001,Senin,2026-08-03,09:00:00,11:00:00,Rapat Departemen,Calvin Wijaya,20,RS.1,calvin.wijaya@mail.ugm.ac.id,harian,"dwi.sapto@ugm.ac.id,orang.luar@gmail.com"
+2,2026-08-01 08:05:00+00,DTGD-1754000000002,Senin,2026-08-03,10:00:00,12:00:00,Rapat bentrok lama,Dwi Sapto,10,RS.1,dwi.sapto@ugm.ac.id,harian,
+3,2026-08-02 08:00:00+00,DTGD-1754000000100-1,Selasa,2026-09-01,07:00:00,09:30:00,Kuliah Geodesi Satelit <b>A</b>,Calvin Wijaya,40,III.3,calvin.wijaya@mail.ugm.ac.id,berulang,
+4,2026-08-02 08:00:00+00,DTGD-1754000000100-2,Kamis,2026-09-03,07:00:00,09:30:00,Kuliah Geodesi Satelit <b>A</b>,Calvin Wijaya,40,III.3,calvin.wijaya@mail.ugm.ac.id,berulang,
+5,2026-08-02 08:00:00+00,DTGD-1754000000100-3,Selasa,2026-09-08,07:00:00,09:30:00,Kuliah Geodesi Satelit <b>A</b>,Calvin Wijaya,40,III.3,calvin.wijaya@mail.ugm.ac.id,berulang,
+6,2026-08-03 08:00:00+00,DTGD-1754000000200-1,Senin,2026-12-07,08:00:00,16:00:00,Pelatihan Drone,Dwi Sapto,30,Lab Foto,dwi.sapto@ugm.ac.id,periodik,
+7,2026-08-03 08:00:00+00,DTGD-1754000000200-2,Selasa,2026-12-08,08:00:00,16:00:00,Pelatihan Drone,Dwi Sapto,30,Lab Foto,dwi.sapto@ugm.ac.id,periodik,
+8,2026-08-04 08:00:00+00,DTGD-1754000000300,Rabu,2026-08-05,13:00:00,14:00:00,Lobby: pameran,Pihak Luar,,Lainnya,orang.luar@gmail.com,harian,
+9,2026-08-04 08:01:00+00,DTGD-1754000000301,Rabu,2026-08-05,13:00:00,15:00:00,Parkir utara: bazar,Pihak Luar,,Lainnya,orang.luar@gmail.com,harian,
+10,2026-08-04 09:00:00+00,DTGD-1754000000400,Rabu,2026-08-05,13:00:00,12:00:00,Jam terbalik,X,,RS.2,calvin.wijaya@mail.ugm.ac.id,harian,
+11,2026-08-04 09:00:00+00,DTGD-1754000000500,Kamis,2026-08-06,10:00:00,11:00:00,Ruang lama,Y,5,Ruang Baca,calvin.wijaya@mail.ugm.ac.id,harian,bukan-email
+12,2026-08-04 09:00:00+00,DTGD-1754000000500,Kamis,2026-08-06,10:00:00,11:00:00,Ruang lama ganda,Y,5,RS.3,calvin.wijaya@mail.ugm.ac.id,harian,
+13,2026-08-04 09:00:00+00,DTGD-1754000000600,Jumat,07/08/2026,08:00,09:00,Format tanggal lama,Z,3,rs.2,calvin.wijaya@mail.ugm.ac.id,harian,

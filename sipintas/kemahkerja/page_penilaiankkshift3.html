@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" type="image/png" href="../assets/logo.png">
+  <title>PENILAIAN KK SHIFT 3</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+  <style>
+    body { font-family: 'Segoe UI', sans-serif; }
+    .card-header h3 { font-weight: bold; }
+    .score-input { text-align: center; width: 80px; }
+    .rubrik-penilaian {
+      font-size: 0.8rem; /* smaller text */
+      line-height: 1.2;  /* tighter spacing */
+    }
+    .rubrik-header {
+      font-size: 0.75rem; 
+      font-weight: 600;
+    }
+    .col-kategori {
+      width: 100px;     /* adjust smaller/larger as needed */
+      font-size: 0.75rem;
+    }
+    #penilaianTable th:first-child,
+    #penilaianTable td:first-child {
+      width: 5%;
+      white-space: nowrap;
+    }
+
+    #penilaianTable th:nth-child(2),
+    #penilaianTable td:nth-child(2),
+    #penilaianTable th:nth-child(3),
+    #penilaianTable td:nth-child(3) {
+      width: auto;
+    }
+    #loadingOverlay {
+      display: none;
+      position: fixed;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      background: rgba(0,0,0,0.5);
+      z-index: 2000;
+      align-items: center;
+      justify-content: center;
+    }
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.45);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 9999;
+    }
+    .modal-box {
+      background: #ffffff;
+      width: 420px;
+      max-width: 90%;
+      padding: 32px;
+      border-radius: 12px;
+      text-align: center;
+      box-shadow: 0 20px 40px rgba(0,0,0,0.2);
+      animation: fadeInScale 0.25s ease;
+    }
+    .modal-icon {
+      font-size: 48px;
+      color: #28a745;
+      margin-bottom: 12px;
+    }
+    .modal-box h2 {
+      margin-bottom: 12px;
+      color: #1f2937;
+    }
+    .modal-box p {
+      color: #4b5563;
+      line-height: 1.5;
+      margin-bottom: 24px;
+    }
+    .modal-box button {
+      background: #2563eb;
+      color: #fff;
+      border: none;
+      padding: 10px 20px;
+      border-radius: 8px;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    .modal-box button:hover {
+      background: #1e40af;
+    }
+    .hidden {
+      display: none;
+    }
+    @keyframes fadeInScale {
+      from {
+        opacity: 0;
+        transform: scale(0.95);
+      }
+      to {
+        opacity: 1;
+        transform: scale(1);
+      }
+    }
+    .modal-actions {
+      display: flex;
+      justify-content: center;
+      gap: 12px;
+    }
+    .btn-primary {
+      background: #2563eb;
+      color: #fff;
+    }
+    .btn-primary:hover {
+      background: #1e40af;
+    }
+    .btn-secondary {
+      background: #e5e7eb;
+      color: #111827;
+    }
+    .btn-secondary:hover {
+      background: #d1d5db;
+    }
+    .modal-icon.success {
+      color: #28a745;
+    }
+    .modal-icon.error {
+      color: #dc2626;
+    }    
+  </style>
+</head>
+<body class="bg-light">
+
+<div class="container my-5">
+  <div class="card shadow">
+    <div class="card-header bg-primary text-white text-center">
+      <h3 class="mb-0">PENILAIAN KEMAH KERJA SHIFT 3</h3>
+    </div>
+    <div class="card-body">
+
+        <!-- Info Kelompok -->
+        <h5 id="judulKelompok" class="fw-bold text-primary mb-3">Informasi Kelompok</h5>
+        <table class="table table-bordered w-auto">
+            <thead class="table-light">
+            <tr>
+                <th>No</th>
+                <th>Nama</th>
+                <th>NIM</th>
+            </tr>
+            </thead>
+            <tbody id="tabelMahasiswa">
+            <!-- Akan diisi via JS dari query string -->
+            </tbody>
+        </table>
+
+        <!-- Dosen Penguji -->
+        <div class="mb-4 position-relative" style="max-width: 500px;">
+            <label for="dosenPenguji" class="form-label fw-bold">Dosen Pembimbing:</label>
+            <input type="text" id="dosenPenguji" class="form-control bg-light" readonly>
+        </div>
+
+        <!-- Penilaian KK Shift 1 -->
+        <h5 class="fw-bold text-primary mb-3">Penilaian KK Shift 3</h5>
+        <p class="text-muted">Skor diberikan dalam rentang 0 – 100</p>
+
+        <div class="mb-2 text-end">
+          <button id="toggleKategori" class="btn btn-sm btn-outline-secondary">
+            ▼ Tampilkan/Sembunyikan Kategori
+          </button>
+        </div>
+
+        <div class="table-responsive">
+          <table class="table table-bordered align-middle text-center" id="penilaianTable">
+            <thead class="table-light align-middle rubrik-header">
+              <tr>
+                <th rowspan="2" style="width:5%;">SO</th>
+                <th rowspan="2" style="min-width: 25%;">Course Learning Outcome (CLO)</th>
+                <th rowspan="2" style="min-width: 25%;">Indikator</th>
+                <th id="kategoriHeader" colspan="4" class="text-center">Kategori Penilaian</th>
+                <th id="penilaianMahasiswaHeader" colspan="1" class="text-center">Penilaian Mahasiswa</th>
+              </tr>
+              <tr id="headerMahasiswa">
+                <th class="col-kategori text-success">Sangat Baik <br>A (80-100)</th>
+                <th class="col-kategori text-primary">Baik <br>B (70-79)</th>
+                <th class="col-kategori text-warning">Cukup <br>C (60-69)</th>
+                <th class="col-kategori text-danger">Kurang/Gagal <br>&lt; 60</th>
+                <!-- JS will inject Mhs1..MhsN -->
+              </tr>
+            </thead>
+
+            <tbody id="tabelPenilaian" class="rubrik-penilaian">
+              <tr>
+                <td>f1</td>
+                <td class="text-start">
+                  CLO-9: Mahasiswa mampu bekerjasama dan melaksanakan kegiatan sesuai pencapaian target dan sesuai jadwal kegiatan. (1.a. Kedisiplinan/presensi dan 1.c. Kerjasama dan pencapaian target)
+                </td>
+                <td class="text-start">
+                  Disiplin dalam mengikuti setiap tahapan kegiatan, mengumpulkan laporan harian dan progress kinerja
+                </td>
+                <td class="col-kategori text-start">Menghadiri 100% tahapan kegiatan dan melaksanakan pekerjaan secara lengkap sesuai pencapaian target dan sesuai jadwal kegiatan.</td>
+                <td class="col-kategori text-start">Menghadiri &gt;95% tahapan kegiatan dan melaksanakan pekerjaan secara lengkap sesuai pencapaian target, namun tidak sesuai jadwal kegiatan.</td>
+                <td class="col-kategori text-start">Menghadiri &gt;90% tahapan kegiatan serta tidak mampu melaksanakan pekerjaan secara lengkap sesuai pencapaian target dan tidak sesuai jadwal kegiatan.</td>
+                <td class="col-kategori text-start">Menghadiri &lt;90% tahapan kegiatan serta tidak mampu melaksanakan pekerjaan secara lengkap sesuai pencapaian target dan tidak sesuai jadwal kegiatan.</td>
+              </tr>
+              <tr>
+                <td>g1</td>
+                <td class="text-start">
+                  CLO-10: Mahasiswa mampu menyajikan atau mempresentasikan perkembangan progres pekerjaan
+                </td>
+                <td class="text-start">
+                  Kemampuan mendemonstrasikan pemahaman baik secara lisan maupun tulis
+                </td>
+                <td class="col-kategori text-start">Mampu menyajikan atau mempresentasikan perkembangan progres pekerjaan secara verbal dan tulisan berdasarkan data yang diperoleh secara lengkap sesuai jadwal kegiatan.</td>
+                <td class="col-kategori text-start">Mampu menyajikan atau mempresentasikan perkembangan progres pekerjaan secara verbal atau tulisan berdasarkan data yang belum lengkap.</td>
+                <td class="col-kategori text-start">Mampu menyajikan atau mempresentasikan perkembangan progres pekerjaan secaara verbal maupun tulisan namun tidak  berdasarkan data.</td>
+                <td class="col-kategori text-start">Belum mampu menyajikan atau mempresentasikan progress harian baik secara verbal maupun tulisan.</td>
+              </tr>
+              <tr>
+                <td>g2</td>
+                <td class="text-start">
+                  CLO-11: Mahasiswa mampu memberikan data hasil kemah kerja untuk memberikan informasi mengenai perkembangan progress
+                </td>
+                <td class="text-start">
+                  Kemampuan menyampaikan informasi berdasarkan data
+                </td>
+                <td class="col-kategori text-start">Mampu menyajikan data hasil progress pekerjaan kemah kerja pada tiap tahapannya setiap harinya</td>
+                <td class="col-kategori text-start">Mampu menyajikan data hasil progress pekerjaan kemah kerja pada tiap tahapannya, namun tidak setiap hari</td>
+                <td class="col-kategori text-start">Mampu menyajikan data hasil progress pekerjaan kemah kerja pada beberapa tahapan kegiatan, namun tidak lengkap</td>
+                <td class="col-kategori text-start">Tidak mampu menyajikan data hasil progress pekerjaan kemah kerja pada tiap tahapannya</td>
+              </tr>
+              <tr>
+                <td>d1</td>
+                <td class="text-start">
+                  CLO-6: Mahasiswa mampu menyusun pembagian tugas untuk memastikan pekerjaan dapat diselesaikan tepat waktu.
+                </td>
+                <td class="text-start">
+                  Kemampuan menyusun pembagian tugas tim
+                </td>
+                <td class="col-kategori text-start">Mampu menyusun:
+                    <ol type="a">
+                      <li>job deksripsi</li>
+                      <li>pembagian tugas yang memastikan semua anggota dapat melakukan setiap tahapan pekerjaan (desain, pengukuran, perhitungan, pengambaran dan evaluasi)</li>
+                    </ol>
+                </td>
+                <td class="col-kategori text-start">Mampu menyusun:
+                    <ol type="a">
+                      <li>job deksripsi</li>
+                      <li>pembagian tugas belum merata untuk setiap tahapan pekerjaan (desain, pengukuran, perhitungan, pengambaran dan evaluasi)</li>
+                    </ol>
+                </td>
+                <td class="col-kategori text-start">Mampu menyusun hanya job deksripsi</td>
+                <td class="col-kategori text-start">Belum  mampu menyusun job deskripsi dan pembagian tugas yang merata</td>
+              </tr>   
+              <tr>
+                <td>d2</td>
+                <td class="text-start">
+                  CLO-7: Mahasiswa mampu mengintegrasikan hasil diskusi kelompok untuk pengambilan keputusan terkait pekerjaan kemah kerja
+                </td>
+                <td class="text-start">
+                  Kemampuan pengambilan keputusan hasil diskusi
+                </td>
+                <td class="col-kategori text-start">Mampu:
+                    <ol type="1">
+                      <li>mengintegrasikan hasil diskusi</li>
+                      <li>mengambil keputusan terkait pekerjaan kemah kerja</li>
+                      <li>mengimplementasikan hasil keputusan</li>
+                    </ol>
+                </td>
+                <td class="col-kategori text-start">Mampu:
+                    <ol type="1">
+                      <li>mengintegrasikan hasil diskusi</li>
+                      <li>mengambil keputusan terkait pekerjaan kemah kerja</li>
+                    </ol>
+                </td>
+                <td class="col-kategori text-start">Mampu hanya mengintegrasikan hasil diskusi</td>
+                <td class="col-kategori text-start">Tidak mampu mengintegrasikan dan mengambil keputusan terkait pekerjaan</td>
+              </tr>   
+              <tr>
+                <td>d3</td>
+                <td class="text-start">
+                  CLO-8: Mahasiswa mampu berkomunikasi antar anggota dan saling memberikan saran dan masukan terkait tugas masing-masing anggota kelompok
+                </td>
+                <td class="text-start">
+                  Kemampuan berkomunikasi dan berinteraksi
+                </td>
+                <td class="col-kategori text-start">Mampu:
+                    <ol type="a">
+                      <li>berkomunikasi antar anggota</li>
+                      <li>saling memberikan saran dan masukan</li>
+                      <li>menyepakati hasil keputusan bersama</li>
+                    </ol>
+                </td>
+                <td class="col-kategori text-start">Mampu berkomunikasi antar anggota dan saling memberikan saran dan masukan</td>
+                <td class="col-kategori text-start">Mampu hanya berkomunikasi antar anggota</td>
+                <td class="col-kategori text-start">Tidak mampu berkomunikasi antar anggota dan saling memberikan saran dan masukan.</td>
+              </tr>                    
+              <tr>
+                <td>c5</td>
+                <td class="text-start">
+                  CLO-5: Mahasiswa mampu menghasilkan dan mengevaluasi/ menguji hasil pekerjaan Kemah Kerja meliputi peta planimetris dan ketinggian.
+                </td>
+                <td class="text-start">
+                  Kemampuan dalam mengevaluasi hasil peta planimetris
+                </td>
+                <td class="col-kategori text-start">Kesesuaian sample planimetris >= 90%</td>
+                <td class="col-kategori text-start">Kesesuaian sample planimetris 80% - <90%</td>
+                <td class="col-kategori text-start">Kesesuaian sample planimetris 70% - <80%</td>
+                <td class="col-kategori text-start">Kesesuaian sample planimetris <70%</td>
+              </tr>
+              <tr>
+                <td>c5</td>
+                <td class="text-start">
+                  CLO-5: Mahasiswa mampu menghasilkan dan mengevaluasi/ menguji hasil pekerjaan Kemah Kerja meliputi peta planimetris dan ketinggian.
+                </td>
+                <td class="text-start">
+                  Kemampuan dalam mengevaluasi hasil peta ketinggian
+                </td>
+                <td class="col-kategori text-start">Kesesuaian sample ketinggian >= 90%</td>
+                <td class="col-kategori text-start">Kesesuaian sample ketinggian 80% - <90%</td>
+                <td class="col-kategori text-start">Kesesuaian sample ketinggian 70% - <80%</td>
+                <td class="col-kategori text-start">Kesesuaian sample ketinggian <70%</td>
+              </tr>              
+              <tr>
+                <td>k3</td>
+                <td class="text-start">
+                  CLO-13: Mahasiswa mampu menggambar peta topografi
+                </td>
+                <td class="text-start">
+                  Kemampuan menggambar planimetris
+                </td>
+                <td class="col-kategori text-start">Memenuhi kelengkapan dan kesesuaian detil planimetris: atribut, bentuk, posisi, dan orientasi objek lengkap dan sesuai</td>
+                <td class="col-kategori text-start">Memenuhi 3 komponen kelengkapan dan kesesuaian detil planimetris, yaitu atribut, bentuk, posisi, atau orientasi objek</td>
+                <td class="col-kategori text-start">Memenuhi 2 komponen kelengkapan dan kesesuaian detil planimetris, yaitu atribut, bentuk, posisi, atau orientasi objek</td>
+                <td class="col-kategori text-start">Memenuhi hanya 1 komponen kelengkapan dan kesesuaian detil planimetris, yaitu atribut, bentuk, posisi, atau orientasi objek</td>
+              </tr>    
+              <tr>
+                <td>k3</td>
+                <td class="text-start">
+                  CLO-13: Mahasiswa mampu menggambar peta topografi
+                </td>
+                <td class="text-start">
+                  Kemampuan menggambar kontur
+                </td>
+                <td class="col-kategori text-start">Kesesuaian garis kontur >= 90%</td>
+                <td class="col-kategori text-start">Kesesuaian garis kontur 80% - <90%</td>
+                <td class="col-kategori text-start">Kesesuaian garis kontur 70% - <80%</td>
+                <td class="col-kategori text-start">Kesesuaian garis kontur <70%</td>
+              </tr>  
+              <tr>
+                <td>k3</td>
+                <td class="text-start">
+                  CLO-13: Mahasiswa mampu menggambar peta topografi
+                </td>
+                <td class="text-start">
+                  Kemampuan membuat layout peta
+                </td>
+                <td class="col-kategori text-start">Memenuhi 4 kriteria sebagai berikut: rapih, proporsional, kebersihan, dan informasif. </td>
+                <td class="col-kategori text-start">Memenuhi 3 kriteria di antara parameter sebagai berikut: rapih, proporsional, kebersihan, dan informasif. </td>
+                <td class="col-kategori text-start">Memenuhi 2 kriteria di antara parameter sebagai berikut: rapih, proporsional, kebersihan, dan informasif. </td>
+                <td class="col-kategori text-start">Memenuhi 1 kriteria di antara parameter sebagai berikut: rapih, proporsional, kebersihan, dan informasif. </td>
+              </tr>                                                                                                                                                    
+            </tbody>
+            <tfoot>
+              <tr id="rowRerata">
+                <th id="rerataLabel" colspan="7" class="text-end">Rata-rata</th>
+                <!-- Kolom rerata dari JS -->
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+
+        <!-- Buttons -->
+        <div class="mt-6 text-end">
+            <button id="btnKirim" class="btn btn-primary me-2">Kirim Nilai</button>
+            <!-- <button id="btnLoadNilai" class="btn btn-outline-primary">Load Nilai</button> -->
+        </div>
+
+        <div class="mt-5">
+            <a href="../index.html?page=kkshift3" class="btn btn-secondary">← Kembali ke Dashboard</a>
+        </div>
+
+        <!-- Notification Modal -->
+        <div id="notifyModal" class="modal-overlay hidden">
+          <div class="modal-box">
+            <div id="modalIcon" class="modal-icon"></div>
+            <h2 id="modalTitle"></h2>
+            <p id="modalMessage"></p>
+
+            <div class="modal-actions">
+              <button id="btnModalOk" class="btn-secondary">OK</button>
+              <button id="btnModalDashboard" class="btn-primary">Kembali ke Dashboard</button>
+            </div>
+          </div>
+        </div>        
+    </div>
+  </div>
+</div>
+
+<!-- Loading Overlay -->
+<div id="loadingOverlay" 
+     style="display:none; position:fixed; top:0; left:0; width:100%; height:100%;
+            background:rgba(255,255,255,0.8); z-index:2000; 
+            align-items:center; justify-content:center;">
+  
+  <div style="display: flex; flex-direction: column; align-items: center;">
+    
+    <div class="spinner-border text-primary" role="status">
+      <span class="visually-hidden">Loading...</span>
+    </div>
+
+    <span style="margin-top: 10px; font-weight: 500; color: #0d6efd;">
+      Mengirim nilai ke sistem...
+    </span>
+
+  </div>
+</div>
+
+<script src="script_penilaiankkshift3.js"></script>
+</body>
+</html>

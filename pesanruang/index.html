@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>Pesan Ruang — Agenda Kegiatan Kantor DTGD · Teknik Geodesi UGM</title>
+  <link rel="icon" type="image/png" href="assets/Logo_Geodesi2.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/pesanruang.css">
+</head>
+<body>
+  <a class="skip-link" href="#agendaTable">Lewati ke tabel agenda</a>
+  <div class="booking-container" id="bookingContainer">
+    <header class="booking-header">
+      <div class="header-left">
+        <img src="assets/Lambang_UGM.png" alt="Lambang UGM" class="logo-header">
+        <img src="assets/Logo_Geodesi.png" alt="Logo Teknik Geodesi" class="logo-header">
+        <div class="header-title">
+          <small>MyDTGD · Pesan Ruang</small>
+          <h1>AGENDA KEGIATAN KANTOR DTGD</h1>
+        </div>
+      </div>
+      <div class="header-right">
+        <a href="../" class="btn-link" id="btnPortal">Portal MyDTGD</a>
+        <a href="../" class="btn-login" id="btnMasuk">Masuk</a>
+        <div class="usermenu" id="userMenu" hidden>
+          <button type="button" class="usertrigger" id="userTrigger" aria-haspopup="true" aria-expanded="false">
+            <span class="avatar" id="userAvatar" aria-hidden="true"></span>
+            <span class="username" id="userName">…</span>
+          </button>
+          <div class="dropdown" id="userDropdown" hidden>
+            <div class="dropdown-head">
+              <strong id="userFull">—</strong>
+              <span id="userEmail">—</span>
+              <span class="role-chips" id="userRoles"></span>
+            </div>
+            <button type="button" class="dropdown-item" id="btnLihatPengguna" hidden>Lihat sebagai dosen / tendik</button>
+            <button type="button" class="dropdown-item" id="btnLihatAdmin" hidden>Kembali ke tampilan admin</button>
+            <a href="../" class="dropdown-item">← Portal MyDTGD</a>
+            <button type="button" class="dropdown-item danger" id="btnLogout">Keluar dari MyDTGD</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <div class="mode-banner" id="modeBanner" role="status" hidden>
+      <span><strong>Mode pratinjau: tampilan dosen/tendik.</strong> Tombol admin disembunyikan dan aturan pemesanan diperiksa seperti untuk dosen/tendik. Hak akses akun Anda tidak berubah.</span>
+      <button type="button" class="btn-mini" id="btnModeKembali">Kembali ke tampilan admin</button>
+    </div>
+    <div class="status-bar" id="statusBar" role="status" hidden></div>
+
+    <div class="dashboard-row">
+      <div class="card-dashboard">
+        <div class="calendar-header">
+          <button id="prevMonth" class="btn-nav-cal" type="button" aria-label="Bulan sebelumnya"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 6l-6 6 6 6"/></svg></button>
+          <h3 id="currentMonthLabel">—</h3>
+          <button id="nextMonth" class="btn-nav-cal" type="button" aria-label="Bulan berikutnya"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></button>
+        </div>
+        <div id="calendar-ui" class="calendar-container"></div>
+        <div id="holiday-info" class="cal-info" hidden>
+          <div class="cal-info-judul" style="color: var(--red-600)">Keterangan Hari Libur:</div>
+          <ul id="holiday-list"></ul>
+        </div>
+        <div id="periodik-info" class="cal-info" hidden>
+          <div class="cal-info-judul" style="color: var(--blue-600)">Agenda Periodik:</div>
+          <ul id="periodik-list"></ul>
+        </div>
+      </div>
+
+      <div class="card-dashboard kartu-kanan" id="guidePanelCard">
+        <details class="guide-container" id="panduan">
+          <summary>
+            <span class="guide-judul">Panduan Pemesanan Ruang DTGD</span>
+            <span class="guide-buka"><span class="tutup-teks">Tampilkan</span><span class="buka-teks">Sembunyikan</span>
+              <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></span>
+          </summary>
+          <ol class="guide-list">
+            <li>Agenda dapat <strong>dilihat tanpa login</strong>. Untuk memesan, <strong>Masuk</strong> lewat portal MyDTGD (akun SSO UGM dosen/tendik). Bila sudah masuk di portal, Anda otomatis masuk di sini.</li>
+            <li>Pilih <strong>tanggal di kalender</strong> untuk melihat ketersediaan ruang pada hari tersebut.</li>
+            <li>Klik <strong>+ Pesan Ruang</strong>, isi detail acara, lalu klik <strong>Pesan Sekarang</strong>. Jadwal yang bentrok akan ditolak otomatis.</li>
+            <li>Ujian atau acara di <strong>beberapa ruang</strong> (mis. UAS III.1–III.7): buka <strong>"Pesan beberapa ruang sekaligus"</strong> dan centang ruangannya. Untuk beberapa hari, pilih <strong>Periodik</strong> — Sabtu/Minggu dan hari libur nasional otomatis dilewati.</li>
+            <li>Klik blok agenda untuk melihat detail. Anda hanya dapat <strong>mengubah/menghapus pesanan sendiri</strong>.</li>
+            <li><strong>"Pesanan Saya"</strong> menyorot agenda milik Anda (biru) dan agenda tempat Anda diundang (emas); <strong>"Filter Ruang"</strong> menyederhanakan kolom ruangan.</li>
+            <li>Tandai <strong>Peserta / Undangan</strong> (seluruh dosen, seluruh tendik, per lab, atau perorangan) agar rapat muncul di <strong>Pengingat portal</strong> orang yang terlibat. Pemesan dan admin dapat mengaturnya dari detail agenda.</li>
+            <li>Kegiatan <strong><span id="aturanDurasi">5</span> jam atau lebih</strong> dipesan paling lambat <strong>H-<span id="aturanHari">3</span></strong>; jumlah peserta tidak boleh melebihi kapasitas ruang. Untuk acara mendadak hubungi <strong id="kontakAdmin">Admin</strong>.</li>
+            <li>Untuk area luar seperti <strong>Lobby atau Area Parkir</strong>, pilih ruangan <strong>"Lainnya"</strong> dan tulis lokasinya di nama acara.</li>
+          </ol>
+        </details>
+        <section class="agenda-hari" aria-labelledby="ahJudul">
+          <div class="ah-kepala"><h3 id="ahJudul">Agenda hari ini</h3><span class="badge" id="ahJumlah">—</span></div>
+          <div class="ah-isi"><ul id="ahList"></ul></div>
+        </section>
+        <div class="control-panel">
+          <button id="openModal" class="btn-ctrl btn-add-new disabled" type="button">
+            <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16m8-8H4"></path></svg>
+            Pesan Ruang
+          </button>
+          <button class="btn-ctrl" id="btnSync" type="button">
+            <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+            Sinkron Data
+          </button>
+          <button class="btn-ctrl disabled" id="btnMyBooking" type="button" aria-pressed="false">
+            <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"></path></svg>
+            Pesanan Saya
+          </button>
+          <button class="btn-ctrl" id="btnFilterRuang" type="button">
+            <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z"></path></svg>
+            Filter Ruang
+          </button>
+          <button class="btn-ctrl btn-kelola" id="btnKelola" type="button" hidden>
+            <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 100-6 3 3 0 000 6z"></path><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z"></path></svg>
+            Kelola (Admin)
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="table-header-flex">
+      <div class="judul-tabel">
+        <h2 class="table-title" id="tableTitleDynamic">Jadwal Penggunaan Ruang DTGD</h2>
+        <div style="display: flex; gap: 5px; flex: none; align-items: center;">
+          <button id="btnPrevDay" class="btn-nav-cal" type="button" title="Hari sebelumnya" aria-label="Hari sebelumnya"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 6l-6 6 6 6"/></svg></button>
+          <button id="btnToday" class="btn-mini" type="button" title="Kembali ke hari ini">Hari ini</button>
+          <button id="btnNextDay" class="btn-nav-cal" type="button" title="Hari berikutnya" aria-label="Hari berikutnya"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></button>
+        </div>
+      </div>
+      <div class="table-tools">
+        <button id="btnListView" class="btn-ctrl btn-view-toggle" type="button">
+          <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 10h16M4 14h16M4 18h16"></path></svg>
+          <span>View List Agenda</span>
+        </button>
+        <button id="btnToggleView" class="btn-ctrl btn-view-toggle" type="button">
+          <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
+          <span id="textToggleView">View per Minggu</span>
+        </button>
+        <button id="btnToggleLayout" class="btn-ctrl btn-view-toggle" type="button" title="Ganti ke tampilan lebar">
+          <svg id="iconTight" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" hidden aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"></path></svg>
+          <svg id="iconLoose" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v18m6-18v18M4 3h16a1 1 0 011 1v16a1 1 0 01-1 1H4a1 1 0 01-1-1V4a1 1 0 011-1z"></path></svg>
+        </button>
+      </div>
+    </div>
+    <div class="table-wrapper" id="tableWrapper">
+      <div id="tableLoading" class="table-loading hidden">
+        <div class="loader-content"><div class="loader"></div><span>Memuat agenda…</span></div>
+      </div>
+      <table id="agendaTable" tabindex="-1">
+        <thead><tr></tr></thead>
+        <tbody id="tableBody"></tbody>
+      </table>
+    </div>
+
+    <footer class="watermark">
+      © <span id="yearNow">2027</span> Departemen Teknik Geodesi FT UGM · Pesan Ruang · MyDTGD v2.0 ·
+      <a href="list.html" target="_blank" rel="noopener">Tampilan Agenda</a>
+    </footer>
+  </div>
+
+  <!-- Formulir pesan ruang -->
+  <div id="bookingModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="judulForm">
+    <div class="modal-content">
+      <button type="button" class="close" data-tutup aria-label="Tutup">&times;</button>
+      <h2 id="judulForm">Formulir Pesan Ruang</h2>
+      <div class="booking-tabs" role="tablist">
+        <button type="button" class="btn-tab active" data-mode="harian">Harian</button>
+        <button type="button" class="btn-tab" data-mode="berulang">Berulang</button>
+        <button type="button" class="btn-tab" data-mode="periodik">Periodik</button>
+      </div>
+      <form id="bookingForm" novalidate>
+        <div class="info-kecil" id="infoMode">Satu kali pemakaian pada satu tanggal.</div>
+        <div id="group-tanggal-tunggal" class="form-group">
+          <label for="tglKegiatan">Tanggal</label>
+          <input type="date" id="tglKegiatan">
+        </div>
+        <div id="group-tanggal-range" class="form-group" hidden>
+          <div class="form-row">
+            <div><label class="form-label" for="tglAwal">Tanggal Awal</label><input type="date" id="tglAwal"></div>
+            <div><label class="form-label" for="tglAkhir">Tanggal Akhir</label><input type="date" id="tglAkhir"></div>
+          </div>
+        </div>
+        <div id="group-periodik" class="form-group" hidden>
+          <label class="cek" id="labelHariKerja"><input type="checkbox" id="hariKerja" checked> Hanya hari kerja (Senin–Jumat) — Sabtu & Minggu tidak dipesan</label>
+          <label class="cek"><input type="checkbox" id="lewatiLibur" checked> Lewati hari libur nasional / cuti bersama</label>
+          <div class="info-kecil" id="infoTanggal" hidden></div>
+        </div>
+        <div id="group-hari-berulang" class="form-group" hidden>
+          <span class="form-label">Pilih Hari Perulangan</span>
+          <div class="hari-grid">
+            <label><input type="checkbox" name="repeatDay" value="1"> Senin</label>
+            <label><input type="checkbox" name="repeatDay" value="2"> Selasa</label>
+            <label><input type="checkbox" name="repeatDay" value="3"> Rabu</label>
+            <label><input type="checkbox" name="repeatDay" value="4"> Kamis</label>
+            <label><input type="checkbox" name="repeatDay" value="5"> Jumat</label>
+            <label id="labelSabtu" hidden><input type="checkbox" name="repeatDay" value="6"> Sabtu</label>
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="pilihRuang">Ruangan</label>
+          <select id="pilihRuang"></select>
+          <button type="button" class="cc-toggle multi-toggle" id="toggleMultiRuang" aria-expanded="false" aria-controls="multiRuangContainer">
+            <span class="panah">▶</span> Pesan beberapa ruang sekaligus <span class="form-hint" style="font-weight:500">(mis. UAS di III.1–III.7)</span>
+          </button>
+          <div id="multiRuangContainer" class="cc-box multi-ruang" hidden>
+            <div class="mr-kepala"><span id="mrRingkas">Belum ada ruang dipilih</span><button type="button" class="btn-mini" id="mrHapus">Kosongkan</button></div>
+            <div id="mrDaftar"></div>
+            <p class="form-hint" style="margin:8px 0 0">Satu kali kirim untuk semua ruang. Bila satu ruang saja bentrok, tidak ada yang tersimpan — daftar bentrok ditampilkan.</p>
+          </div>
+          <small class="form-hint">*Pilih <strong>Lainnya</strong> untuk area non-ruangan (Lobby, Area Parkir Utara/Selatan, dll.), lalu tulis detail lokasinya di kolom Acara.</small>
+        </div>
+        <div class="form-group">
+          <label for="namaAcara">Acara</label>
+          <textarea id="namaAcara" rows="3" maxlength="500" placeholder="Nama kegiatan..."></textarea>
+        </div>
+        <div class="form-group">
+          <span class="form-label">Waktu Kegiatan</span>
+          <div class="waktu-row">
+            <select id="jamMulai" aria-label="Jam mulai"></select><span>:</span><select id="menitMulai" aria-label="Menit mulai"></select>
+            <span style="padding: 0 4px;">s/d</span>
+            <select id="jamSelesai" aria-label="Jam selesai"></select><span>:</span><select id="menitSelesai" aria-label="Menit selesai"></select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="picKegiatan">PIC Kegiatan</label>
+          <input type="text" id="picKegiatan" maxlength="150" placeholder="Nama penanggung jawab">
+        </div>
+        <div class="form-group">
+          <label for="jumlahPartisipan">Jumlah Partisipan</label>
+          <input type="number" id="jumlahPartisipan" min="0" max="100000" placeholder="Contoh: 25">
+        </div>
+        <div class="form-group" id="groupPemilik" hidden>
+          <label for="pilihPemilik">Pemilik pesanan <span class="badge gold">Admin</span></label>
+          <select id="pilihPemilik"></select>
+          <small class="form-hint">Pesankan atas nama dosen/tendik lain: pemilik dapat mengubah/menghapus pesanannya sendiri dan menerima email konfirmasi (Anda ikut CC).</small>
+        </div>
+
+        <button type="button" class="cc-toggle" id="toggleCC" aria-expanded="false" aria-controls="dropdownCCContainer">
+          <span class="panah">▶</span> Kirim Notifikasi Pesan Ruang (CC)
+        </button>
+        <div id="dropdownCCContainer" class="cc-box" hidden>
+          <div class="form-group">
+            <label for="modeCC">Kirim Notifikasi Ke:</label>
+            <select id="modeCC">
+              <option value="individu">Perorangan (maks. 3)</option>
+              <option value="seluruh">Seluruh Dosen</option>
+              <option value="lab">Berdasarkan Lab</option>
+            </select>
+          </div>
+          <div id="groupLabContainer" class="form-group" hidden>
+            <label for="selectLab">Pilih Lab:</label>
+            <select id="selectLab"></select>
+          </div>
+          <div id="individuCCContainer">
+            <div class="form-group"><label for="ccDosen1">Dosen/Tendik 1:</label><select id="ccDosen1" class="cc-pilih"></select></div>
+            <div class="form-group"><label for="ccDosen2">Dosen/Tendik 2:</label><select id="ccDosen2" class="cc-pilih"></select></div>
+            <div class="form-group"><label for="ccDosen3">Dosen/Tendik 3:</label><select id="ccDosen3" class="cc-pilih"></select></div>
+          </div>
+          <div class="form-group" style="margin-top: 12px; border-top: 1px dashed var(--ink-300); padding-top: 10px;">
+            <label for="ccManual">Atau ketik email manual (opsional):</label>
+            <input type="text" id="ccManual" placeholder="pisahkan dengan koma. cth: a@mail.com, b@mail.com">
+            <small class="form-hint">Email tambahan di luar pilihan di atas (maks. 10).</small>
+          </div>
+        </div>
+        <button type="button" class="cc-toggle" id="togglePeserta" aria-expanded="false" aria-controls="pesertaContainer">
+          <span class="panah">▶</span> Peserta / Undangan <span class="badge gold" style="margin-left:4px">Pengingat portal</span>
+        </button>
+        <div id="pesertaContainer" class="cc-box" hidden></div>
+        <label class="cek" style="margin: 4px 0 16px;"><input type="checkbox" id="kirimEmail" checked> Kirim email konfirmasi ke pemesan (dan CC)</label>
+
+        <button type="submit" class="btn-submit" id="btnKirim">Pesan Sekarang</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- List agenda -->
+  <div id="listModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="listTitle">
+    <div class="modal-content lebar">
+      <button type="button" class="close" data-tutup aria-label="Tutup">&times;</button>
+      <div class="list-nav">
+        <button id="listPrev" class="btn-nav-cal" type="button" style="position: absolute; left: 0; top: 8px;" aria-label="Sebelumnya"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 6l-6 6 6 6"/></svg></button>
+        <button id="listNext" class="btn-nav-cal" type="button" style="position: absolute; right: 40px; top: 8px;" aria-label="Berikutnya"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></button>
+        <h2 id="listTitle">List Agenda Mingguan</h2>
+        <div id="listRangeText" class="list-range"></div>
+      </div>
+      <div class="list-ctrl">
+        <button id="btnListWeekly" class="btn-tab active" type="button">View Mingguan</button>
+        <button id="btnListDaily" class="btn-tab" type="button">View Harian</button>
+        <label class="cek kecil"><input type="checkbox" id="listBerulang"> Tampilkan agenda berulang</label>
+        <button id="btnOpenNewTab" class="btn-mini primer" type="button" title="Buka di tab baru (untuk layar TV)">
+          <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path></svg>
+          Buka di Tab Baru
+        </button>
+      </div>
+      <div id="listTableContainer"></div>
+    </div>
+  </div>
+
+  <!-- Kelola (admin) -->
+  <div id="adminModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="judulKelola">
+    <div class="modal-content lebar">
+      <button type="button" class="close" data-tutup aria-label="Tutup">&times;</button>
+      <h2 id="judulKelola">Kelola Pesan Ruang</h2>
+      <nav class="adm-tabs" id="admTabs">
+        <button type="button" data-tab="ruang" class="active">Ruang</button>
+        <button type="button" data-tab="pengaturan">Pengaturan</button>
+        <button type="button" data-tab="notifikasi">Notifikasi email</button>
+        <button type="button" data-tab="bentrok">Bentrok data lama</button>
+      </nav>
+      <div id="admIsi"></div>
+    </div>
+  </div>
+
+  <div class="toast-zone" id="toastZone" aria-live="assertive"></div>
+
+  <script src="../js/vendor/supabase-2.119.1.js" defer></script>
+  <script src="../js/mydtgd-auth.js" defer></script>
+  <script src="js/vendor/sweetalert2-11.26.25.all.min.js" defer></script>
+  <script src="js/pesanruang-umum.js" defer></script>
+  <script src="js/pesanruang.js" defer></script>
+</body>
+</html>

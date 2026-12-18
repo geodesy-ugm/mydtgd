@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <title>SIPORTO</title>
+  <script>
+    // Tautan lama (dashboard.html?page=…) → rute SIPORTO v2
+    (function () {
+      var p = new URLSearchParams(location.search).get("page");
+      var r = { buatporto: "#/buat", rekapporto: "#/prodi", rekapmahasiswa: "#/mahasiswa", timeseriesProdi: "#/tren", timeseriesMK: "#/tren?t=mk" };
+      location.replace("./" + (r[p] || location.hash || ""));
+    })();
+  </script>
+  <meta http-equiv="refresh" content="0; url=./">
+</head>
+<body><p>SIPORTO sudah pindah. <a href="./">Buka SIPORTO</a>.</p></body>
+</html>

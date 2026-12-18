@@ -1,0 +1,10 @@
+Daftar Pendaftar Calon Asisten Praktikum/ Tutor Mata Kuliah
+Reg-ID,No,Email,Nama,NIM,No HP,Semester,Kode MK,Nama MK,Kelas,Hari,Jam,Nilai Sebelumnya Teori,Nilai Sebelumnya Praktikum,Status
+1785985026027,1,Mhs.Satu@mail.ugm.ac.id,Mahasiswa Satu,23/500001/TK/50001,81343049104,Gasal 26/27,TKGD262101,Aljabar Linear,B,Senin,07:15 - 09:50,A-,,
+1785985026028,2,mhs.satu@mail.ugm.ac.id,Mahasiswa Satu,23/500001/TK/50001,81343049104,Gasal 26/27,TKGD262505,Praktikum Survei Hidrografi,B,Rabu,13:00 - 15:30,A,A,Diterima
+1785985026029,3,mhs.dua@mail.ugm.ac.id,Mahasiswa Dua,23/500002/TK/50002,085712345678,Gasal 26/27,TKGD262101,Aljabar Linear,A,Selasa,09:50 - 12:20,A,-,Diterima
+1785985026030,4,mhs.tiga@mail.ugm.ac.id,Mahasiswa Tiga,24/500003/TK/50003,6281234567890,Gasal 26/27,TKGD262101,Aljabar Linear,IUP,Kamis,07:15 - 09:50,B+,,
+1785985026031,5,mhs.tiga@mail.ugm.ac.id,Mahasiswa Tiga,24/500003/TK/50003,6281234567890,Gasal 26/27,TKGD262102,Statistika I,A,Jumat,13:00 - 15:30,A,,
+1785985026032,6,mhs.empat@mail.ugm.ac.id,Mahasiswa Empat,24/500004/TK/50004,8999,Gasal 26/27,TKGD262107,Praktikum Survei Terestris I,A,Selasa,09:50 - 12:20,A,A/B,
+1785985026033,7,baru.mhs@mail.ugm.ac.id,Mahasiswa Baru Impor,23/599999/TK59999,81200000001,Gasal 26/27,TKGD262107,Praktikum Survei Terestris I,B,Rabu,09:50 - 12:20,A,A,Ditolak
+1785985026034,8,mhs.lima@mail.ugm.ac.id,Mahasiswa Lima,22/500005/TK/50005,81200000002,Gasal 26/27,TKGD262999,Praktikum Fiktif,A,Kamis,13:00 - 15:30,A,A,Diterima

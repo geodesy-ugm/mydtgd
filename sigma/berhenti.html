@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <title>Berhenti berlangganan · Newsletter Departemen Teknik Geodesi UGM</title>
+  <link rel="icon" type="image/png" href="assets/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/sigma.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <span class="brand">
+        <img src="../assets/lambang-ugm-putih-120.png" alt="Lambang UGM" width="35" height="36">
+        <span><strong>Teknik Geodesi UGM</strong><small>Newsletter &amp; Broadcast</small></span>
+      </span>
+    </div>
+  </header>
+  <main id="app" class="wrap berhenti-wrap" tabindex="-1" aria-live="polite">
+    <div class="card berhenti-card">
+      <div class="eyebrow">Berhenti berlangganan</div>
+      <h1 id="judul">Berhenti menerima newsletter?</h1>
+      <p class="muted" id="desk" style="margin-top:6px">Anda tidak akan lagi menerima broadcast/newsletter dari Departemen Teknik Geodesi FT UGM ke alamat email ini.</p>
+      <form id="form" style="margin-top:18px" novalidate>
+        <div class="field" id="fieldEmail">
+          <label for="email">Alamat email</label>
+          <input class="input" id="email" type="email" autocomplete="email" placeholder="nama@contoh.com" required>
+        </div>
+        <div class="field" style="margin-top:12px">
+          <label for="alasan">Alasan (opsional)</label>
+          <select class="input" id="alasan">
+            <option value="">— pilih —</option>
+            <option>Terlalu sering</option>
+            <option>Isinya tidak relevan bagi saya</option>
+            <option>Saya tidak merasa mendaftar</option>
+            <option>Alamat email ini bukan milik saya / sudah tidak dipakai</option>
+            <option>Lainnya</option>
+          </select>
+        </div>
+        <div class="actions" style="margin-top:18px">
+          <button class="btn btn-danger" id="btn" type="submit">Ya, berhenti berlangganan</button>
+        </div>
+      </form>
+      <div id="hasil" hidden></div>
+    </div>
+  </main>
+  <footer class="site-foot wrap"><span>© Departemen Teknik Geodesi FT UGM · Jl. Grafika No. 2, Yogyakarta 55281 · geodesi@ugm.ac.id</span></footer>
+  <script src="../js/vendor/supabase-2.119.1.js" defer></script>
+  <script src="../js/mydtgd-auth.js" defer></script>
+  <script src="js/berhenti.js" defer></script>
+</body>
+</html>

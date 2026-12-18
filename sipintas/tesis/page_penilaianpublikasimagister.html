@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/png" href="../assets/logo.png">
+    <title>PENILAIAN PUBLIKASI MAGISTER</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <style>
+        body {
+            font-family: 'Segoe UI', sans-serif;
+        }
+        .card-header h3 {
+            font-weight: bold;
+        }
+        .score-input {
+            text-align: center;
+        }
+        .info-label {
+            white-space: nowrap;
+            padding-right: 5px;
+        }
+        .info-colon {
+            width: 10px;
+            text-align: center;
+            padding-right: 5px;
+        }
+        #btnKirim, #btnPrint {
+            min-width: 120px;
+        }
+
+        ol.tempat_publikasi {list-style-type: lower-alpha;}
+        .publikasi {
+        border-collapse: collapse;
+        }
+        .publikasi td {
+        padding: 2px 8px;
+        vertical-align: top;
+        }
+        .publikasi td:first-child {
+        white-space: nowrap;
+        }
+
+        #loadingOverlay {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        background-color: rgba(0, 0, 0, 0.4);
+        display: none;
+        align-items: center;
+        justify-content: center;
+        z-index: 9999;
+        }
+
+        .spinner {
+        border: 8px solid #f3f3f3;
+        border-top: 8px solid #007bff;
+        border-radius: 50%;
+        width: 60px;
+        height: 60px;
+        animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+        0%   { transform: rotate(0deg); }
+        100% { transform: rotate(360deg); }
+        }
+    
+        .modal-overlay {
+        position: fixed;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.45);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        z-index: 9999;
+        }
+
+        .modal-box {
+        background: #ffffff;
+        width: 420px;
+        max-width: 90%;
+        padding: 32px;
+        border-radius: 12px;
+        text-align: center;
+        box-shadow: 0 20px 40px rgba(0,0,0,0.2);
+        animation: fadeInScale 0.25s ease;
+        }
+
+        .modal-icon {
+        font-size: 48px;
+        color: #28a745;
+        margin-bottom: 12px;
+        }
+
+        .modal-box h2 {
+        margin-bottom: 12px;
+        color: #1f2937;
+        }
+
+        .modal-box button {
+        background: #2563eb;
+        color: #fff;
+        border: none;
+        padding: 10px 20px;
+        border-radius: 8px;
+        font-size: 14px;
+        cursor: pointer;
+        }
+
+        .modal-box button:hover {
+        background: #1e40af;
+        }
+
+        .hidden {
+        display: none;
+        }
+
+        @keyframes fadeInScale {
+        from {
+            opacity: 0;
+            transform: scale(0.95);
+        }
+        to {
+            opacity: 1;
+            transform: scale(1);
+        }
+        }
+
+        .modal-actions {
+        display: flex;
+        justify-content: center;
+        gap: 12px;
+        }
+
+        .btn-primary {
+        background: #2563eb;
+        color: #fff;
+        }
+
+        .btn-primary:hover {
+        background: #1e40af;
+        }
+
+        .btn-secondary {
+        background: #e5e7eb;
+        color: #111827;
+        }
+
+        .btn-secondary:hover {
+        background: #d1d5db;
+        }
+
+        .modal-icon.success {
+        color: #28a745;
+        }
+
+        .modal-icon.error {
+        color: #dc2626;
+        }        
+    </style>
+</head>
+<body class="bg-light">
+
+    <div class="container my-5">
+        <div class="card shadow">
+            <div class="card-header bg-primary text-white text-center">
+                <h3 class="mb-0">PENILAIAN PUBLIKASI MAHASISWA MAGISTER</h3>
+            </div>
+            <div class="card-body">
+
+                <!-- Info Table -->
+                <table class="table table-borderless mb-4 align-middle w-auto">
+                <tbody>
+                    <tr>
+                        <td class="info-label">Nama</td>
+                        <td class="info-colon">:</td>
+                        <td id="nama"></td>
+                    </tr>
+                    <tr>
+                        <td class="info-label">NIM</td>
+                        <td class="info-colon">:</td>
+                        <td id="nim"></td>
+                    </tr>
+                    <tr>
+                        <td class="info-label">Pembimbing Utama</td>
+                        <td class="info-colon">:</td>
+                        <td id="pembimbingUtama"></td>
+                    </tr>
+                    <tr>
+                        <td class="info-label">Judul Tesis</td>
+                        <td class="info-colon">:</td>
+                        <td id="judultesis"></td>
+                    </tr>
+                    <tr>
+                        <td class="info-label">Link Google Drive Publikasi</td>
+                        <td class="info-colon">:</td>
+                        <td id="linkGoogleDrivePublikasiTesis"></td>
+                    </tr>                       
+                </tbody>
+                </table>
+                    
+                <div class="mb-4 position-relative" style="max-width: 300px;">
+                    <label for="dosenPenguji" class="form-label fw-bold">Dosen Penguji:</label>
+                    <input type="text" id="dosenPenguji" class="form-control bg-light" readonly>
+                </div>
+
+                <div class="mb-4">
+                    <label for="role" class="form-label fw-bold">Menilai sebagai:</label>
+                    <select id="role" class="form-select">
+                        <option value="">-- Pilih --</option>
+                        <option value="ketuaSidang">Ketua Sidang</option>
+                        <option value="penguji1">Penguji 1</option>
+                        <option value="penguji2">Penguji 2</option>
+                    </select>
+                </div>
+
+                <!-- Scoring -->
+                <h5 class="fw-bold text-primary mb-3">Unsur Unsur Penilaian:</h5>
+                <p class="text-muted mb-4"><strong>Skala Penilaian:</strong> keseluruhan unsur penilaian diisi dengan rentang skor 0 (minimum) hingga 100 (maksimum)</p>
+                <div class="mb-3">
+                    <div class="row gy-2">
+                        <div class="col-12 d-flex justify-content-between align-items-center">
+                            <span>1. Judul dan abstrak mendeskripsikan isi makalah dengan baik (CPMK 1: g5)</span>
+                            <input type="number" class="form-control score-input" style="width:100px" min="0" max="100">
+                        </div>
+                        <div class="col-12 d-flex justify-content-between align-items-center">
+                            <span>2. Masalah memiliki tingkat kebaruan yang tinggi (CPMK 1: g5)</span>
+                            <input type="number" class="form-control score-input" style="width:100px" min="0" max="100">
+                        </div>
+                        <div class="col-12 d-flex justify-content-between align-items-center">
+                            <span>3. Penelitian terkait telah dibahas dan diacu dengan baik (CPMK 3: g5)</span>
+                            <input type="number" class="form-control score-input" style="width:100px" min="0" max="100">
+                        </div>
+                        <div class="col-12 d-flex justify-content-between align-items-center">
+                            <span>4. Parameter dan asumsi yang digunakan dinyatakan dengan jelas dan lengkap (CPMK 3: g5)</span>
+                            <input type="number" class="form-control score-input" style="width:100px" min="0" max="100">
+                        </div>
+                        <div class="col-12 d-flex justify-content-between align-items-center">
+                            <span>5. Gambar dan tabel disajikan dengan jelas, relevan terhadap pembahasan dan jumlahnya memadai (CPMK 4: d3)</span>
+                            <input type="number" class="form-control score-input" style="width:100px" min="0" max="100">
+                        </div>
+                        <div class="col-12 d-flex justify-content-between align-items-center">
+                            <span>6. Kesimpulan didukung dengan pembahasan yang baik dan konsisten (CPMK 4: d3)</span>
+                            <input type="number" class="form-control score-input" style="width:100px" min="0" max="100">
+                        </div>
+                        <div class="col-12 d-flex justify-content-between align-items-center">
+                            <span>7. Referensi/ pustaka telah disajikan dengan lengkap (CPMK 4: d3)</span>
+                            <input type="number" class="form-control score-input" style="width:100px" min="0" max="100">
+                        </div>
+                        <div class="col-12 d-flex justify-content-between align-items-center">
+                            <span>8. Naskah publikasi berkontribsusi dalam peningkatan ilmu pengetahuan geomatika atau mempromosikan diskusi penting bidang geomatika (CPMK 6: f1)</span>
+                            <input type="number" class="form-control score-input" style="width:100px" min="0" max="100">
+                        </div>
+                        <div class="col-12 d-flex justify-content-between align-items-center">
+                            <span>9. Naskah publikasi ditulis dengan bahasa yang baik dan mudah dipahami (CPMK 4: d3)</span>
+                            <input type="number" class="form-control score-input" style="width:100px" min="0" max="100">
+                        </div>
+                        <div class="col-12 d-flex justify-content-between align-items-center">
+                            <span>10. Nilai tempat publikasi* (CPMK 4: d3)</span>
+                            <input type="number" id="nilaiPublikasi" class="form-control score-input" style="width:100px" min="0" max="100">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Extra inputs for Publikasi -->
+                <div class="mb-3 p-3 border rounded bg-light">
+                    <div class="row g-3 align-items-center">
+                        <div class="col-md-4">
+                            <label class="form-label fw-bold">Jenis Publikasi</label>
+                            <select id="jenisPublikasi" class="form-select" onchange="updateNilaiPublikasi()">
+                                <option value="">-- Pilih Jenis Publikasi --</option>
+                                <option value="konferensi_nasional">Konferensi/seminar nasional</option>
+                                <option value="konferensi_internasional">Konferensi/seminar internasional</option>
+                                <option value="jurnal_nasional">Jurnal nasional</option>
+                                <option value="jurnal_sinta34">Jurnal nasional terakreditasi Sinta 3 dan 4</option>
+                                <option value="jurnal_sinta12">Jurnal nasional terakreditasi Sinta 1 dan 2</option>
+                                <option value="jurnal_internasional">Jurnal internasional bereputasi</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-bold">Status Publikasi</label>
+                            <select id="statusPublikasi" class="form-select" onchange="updateNilaiPublikasi()">
+                                <option value="">-- Pilih Status --</option>
+                                <option value="submitted">Submitted</option>
+                                <option value="diterima">Diterima</option>
+                                <option value="dipublikasikan">Dipublikasikan</option>
+                                <option value="dipresentasikan">Dipresentasikan</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-bold">Nama Jurnal / Konferensi</label>
+                            <input type="text" id="namaPublikasi" class="form-control" placeholder="Isi nama jurnal/konferensi">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Average -->
+                <div class="mt-4 text-end">
+                    <label for="average" class="fw-bold me-2">Rerata:</label>
+                    <input type="text" id="average" class="form-control d-inline-block text-center fw-bold bg-light" style="width:120px" readonly>
+                </div>
+
+                <!-- Action Buttons -->
+                <div class="mt-4 text-end">
+                    <button id="btnKirim" class="btn btn-primary me-1">Kirim Nilai</button>
+                    <button id="btnPrint" class="btn btn-outline-primary me-1">Print Nilai</button>
+                    <button id="btnLoadNilaiPublikasiTesis" class="btn btn-outline-primary">Load Nilai</button>
+                </div>
+
+                <p>
+                <strong>*Nilai tempat publikasi</strong>
+                <table class="publikasi">
+                    <tr><td>Konferensi/seminar nasional</td><td>: diterima 80/dipublikasikan 85</td></tr>
+                    <tr><td>Konferensi/seminar internasional</td><td>: diterima 85/dipublikasikan 90</td></tr>
+                    <tr><td>Jurnal nasional</td><td>: diterima 80/dipublikasikan 85</td></tr>
+                    <tr><td>Jurnal nasional terakreditasi Sinta 3 dan 4</td><td>: diterima 85/dipublikasikan 90</td></tr>
+                    <tr><td>Jurnal nasional terakreditasi Sinta 1 dan 2</td><td>: diterima 90/dipublikasikan 95</td></tr>
+                    <tr><td>Jurnal internasional bereputasi</td><td>: diterima 95/dipublikasikan 100</td></tr>
+                </table>
+                </p>
+
+                <div class="mt-5">
+                    <a href="../index.html?page=publikasitesis" class="btn btn-secondary">
+                        <i class="bi bi-arrow-left"></i> Kembali ke Dashboard
+                    </a>
+                </div>
+
+                <div id="loadingOverlay" 
+                    style="display:none; position:fixed; top:0; left:0; width:100%; height:100%;
+                            background:rgba(255,255,255,0.8); z-index:2000; 
+                            flex-direction: column; align-items: center; justify-content: center;">
+                            
+                    <div class="spinner-border text-primary" role="status">
+                        <span class="visually-hidden">Loading...</span>
+                    </div>
+
+                    <div id="loadingText" style="margin-top: 15px; font-weight: bold; color: #007bff;">
+                        Mengirim data ke sistem...
+                    </div>
+                </div>
+
+                <!-- Notification Modal -->
+                <div id="notifyModal" class="modal-overlay hidden">
+                    <div class="modal-box">
+                        <div id="modalIcon" class="modal-icon"></div>
+                        <h2 id="modalTitle"></h2>
+                        <div class="modal-actions">
+                        <button id="btnModalOk" class="btn-secondary">OK</button>
+                        </div>
+                    </div>
+                </div>                
+
+                <!-- Bootstrap Icons -->
+                <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css">
+            </div>
+        </div>
+    </div>
+
+    <script src="penilaianpublikasimagister.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/pizzip@3.1.5/dist/pizzip.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/docxtemplater/3.39.0/docxtemplater.min.js"></script>
+    <script>
+        function getQueryParams() {
+            const params = new URLSearchParams(window.location.search);
+            return {
+                nama: params.get("nama") || "",
+                nim: params.get("nim") || "",
+                pembimbing: params.get("pembimbing") || "",
+                judul: params.get("judul") || "",
+                linkGoogleDrivePublikasiTesis: params.get("linkGoogleDrivePublikasiTesis") || ""
+            };
+        }
+
+        document.addEventListener("DOMContentLoaded", function() {
+            const data = getQueryParams();
+
+            document.getElementById("nama").textContent = data.nama;
+            document.getElementById("nim").textContent = data.nim;
+            document.getElementById("pembimbingUtama").textContent = data.pembimbing;
+            document.getElementById("judultesis").textContent = data.judul;
+            
+            const linkCell = document.getElementById("linkGoogleDrivePublikasiTesis");
+            const url = data.linkGoogleDrivePublikasiTesis;
+
+            if (url) {
+                linkCell.innerHTML = `<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`;
+                } else {
+                linkCell.textContent = "";
+            }
+        });
+    </script>
+    <script>
+        const nilaiMapping = {
+            konferensi_nasional: { submitted: 75, diterima: 80, dipublikasikan: 85, dipresentasikan: 85 },
+            konferensi_internasional: { submitted: 80, diterima: 85, dipublikasikan: 90, dipresentasikan: 90},
+            jurnal_nasional: { submitted: 75, diterima: 80, dipublikasikan: 85 },
+            jurnal_sinta34: { submitted: 80, diterima: 85, dipublikasikan: 90 },
+            jurnal_sinta12: { submitted: 85, diterima: 90, dipublikasikan: 95 },
+            jurnal_internasional: { submitted: 90, diterima: 95, dipublikasikan: 100 },
+        };
+
+        function updateNilaiPublikasi() {
+            const jenis = document.getElementById("jenisPublikasi").value;
+            const status = document.getElementById("statusPublikasi").value;
+            const nilaiInput = document.getElementById("nilaiPublikasi");
+
+            if (jenis && status) {
+            nilaiInput.value = nilaiMapping[jenis][status];
+
+            nilaiInput.dispatchEvent(new Event("input"));
+            }
+        }
+    </script>
+</body>
+</html>

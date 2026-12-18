@@ -1,0 +1,47 @@
+# =====================================================================
+#  MyDTGD — .gitignore
+#  Prinsip: repo hanya berisi KODE web + skema database (supabase/migrations)
+#  + skrip uji/impor. Data pribadi, kredensial, dan arsip kerja TIDAK ikut.
+# =====================================================================
+
+# --- Arsip kode lama & cadangan (hasil refactor v2) -------------------
+/Claude outputs/
+*.bak
+*.bak-*
+*.bak.*
+*.orig
+*.tgz
+
+# --- Kredensial (JANGAN PERNAH di-commit) ----------------------------
+# sftp.json berisi password VM Fakultas
+.vscode/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# --- Data pribadi / data mentah --------------------------------------
+/Data Alumni/
+*.xlsx
+*.xls
+# hasil impor & data sumber Supabase (juga dijaga oleh supabase/.gitignore)
+supabase/_impor_lokal/
+supabase/tools/data/
+supabase/out/
+supabase/.temp/
+supabase/.branches/
+
+# --- Hasil uji / build ------------------------------------------------
+__pycache__/
+*.pyc
+node_modules/
+snyk-code-report.json
+*.log
+
+# --- OS / editor ------------------------------------------------------
+.DS_Store
+Thumbs.db
+desktop.ini
+*.tmp
+*~

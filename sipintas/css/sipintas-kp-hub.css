@@ -1,0 +1,42 @@
+/* SIPINTAS — Hub Pendaftaran KP (kp.html) + tab Pendaftaran di Admin KP. Melengkapi sipintas.css. */
+.kph-draf { margin-bottom: 16px; }
+.kph-tahap { list-style: none; margin: 0 0 20px; padding: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; counter-reset: tahap; }
+.kph-tahap li { counter-increment: tahap; position: relative; padding: 10px 10px 10px 40px; border-radius: 10px; background: #fff;
+  border: 1px solid var(--line); font-size: 13px; font-weight: 600; color: var(--ink-500); min-height: 44px; display: flex; align-items: center; }
+.kph-tahap li::before { content: counter(tahap); position: absolute; left: 10px; top: 50%; transform: translateY(-50%); width: 22px; height: 22px;
+  border-radius: 50%; background: var(--line); color: var(--ink-500); font-size: 12px; font-weight: 800; display: grid; place-items: center; }
+.kph-tahap li.selesai { color: var(--green-600); border-color: #bfe5cf; background: var(--green-50); }
+.kph-tahap li.selesai::before { content: "✓"; background: var(--green-600); color: #fff; }
+.kph-tahap li.kini { color: var(--blue-700, #1d4ed8); border-color: var(--blue-500); box-shadow: 0 0 0 3px rgba(37, 99, 235, .12); }
+.kph-tahap li.kini::before { background: var(--blue-500); color: #fff; }
+@media (max-width: 800px) { .kph-tahap { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.kph-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.kph-grid > .card + .card, .kph-kolom > .card + .card { margin-top: 0; }
+.kph-kolom { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+@media (max-width: 900px) { .kph-grid { grid-template-columns: 1fr; } }
+
+.kph-anggota { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.kph-anggota li { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; flex-wrap: wrap; }
+.kph-anggota .kph-nama { flex: 1 1 200px; min-width: 0; }
+.kph-anggota .kph-nama b { display: block; font-size: 14px; overflow-wrap: anywhere; }
+.kph-anggota .kph-nama small { color: var(--ink-500); }
+.kph-anggota li.ditolak { opacity: .65; }
+.kph-undang { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.kph-undang .input { flex: 1 1 200px; }
+
+.kph-peta { height: 260px; border-radius: 10px; border: 1px solid var(--line); margin-top: 6px; z-index: 0; }
+.kph-peta-besar { height: 420px; }
+.kph-aksi { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.kph-aksi .spacer { flex: 1; }
+.kph-undangan { border-left: 4px solid var(--blue-500); }
+
+.kph-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.kph-log li { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.kph-log .kph-log-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
+.kph-log .kph-log-isi { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
+.kph-log .kph-catatan { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--green-50); font-size: 13px; }
+.kph-log li.diperiksa { border-color: #bfe5cf; }
+
+.kph-baris td { vertical-align: top; }
+.kph-baris .kph-sub { display: block; color: var(--ink-500); font-size: 12px; }

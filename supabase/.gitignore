@@ -1,0 +1,4 @@
+# Data pribadi & nilai hasil impor — JANGAN di-commit atau di-upload ke server
+_impor_lokal/
+data/
+out/

@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>AKURASI — Prediksi, Simulasi & Manajemen Indikator Kurikulum · Teknik Geodesi UGM</title>
+  <link rel="icon" type="image/png" href="assets/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/akurasi.css">
+</head>
+<body class="is-loading">
+  <a class="skip-link" href="#app">Lewati ke konten</a>
+
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="#/" aria-label="AKURASI — beranda">
+        <img src="../assets/lambang-ugm-putih-120.png" alt="Lambang UGM" width="35" height="36">
+        <span><strong>AKURASI</strong><small>Indikator Kurikulum · Teknik Geodesi</small></span>
+      </a>
+      <nav class="mainnav" id="mainNav" aria-label="Menu AKURASI"></nav>
+      <div class="usermenu">
+        <button type="button" class="usertrigger" id="userTrigger" aria-haspopup="true" aria-expanded="false">
+          <span class="avatar" id="userAvatar" aria-hidden="true"></span>
+          <span class="username" id="userName">…</span>
+        </button>
+        <div class="dropdown" id="userDropdown" hidden>
+          <div class="dropdown-head">
+            <strong id="userFull">—</strong>
+            <span id="userEmail">—</span>
+            <span class="role-chips" id="userRoles"></span>
+          </div>
+          <button type="button" class="dropdown-item" id="btnLihatDosen" hidden>Lihat sebagai dosen</button>
+          <button type="button" class="dropdown-item" id="btnModeKembaliMenu" hidden>Kembali ke tampilan admin</button>
+          <a href="../" class="dropdown-item">← Portal MyDTGD</a>
+          <button type="button" class="dropdown-item danger" id="btnLogout">Keluar dari MyDTGD</button>
+        </div>
+      </div>
+    </div>
+  </header>
+  <div class="mode-banner" id="modeBanner" role="status" hidden>
+    <div class="wrap mode-banner-inner">
+      <span><strong>Mode pratinjau: tampilan dosen.</strong> Tombol admin (kelola relasi, prioritas, tautan bukti, status akreditasi) disembunyikan; hak akses akun Anda tidak berubah.</span>
+      <button type="button" class="btn btn-sm btn-outline" id="btnModeKembali">Kembali ke tampilan admin</button>
+    </div>
+  </div>
+
+  <main id="app" class="wrap" tabindex="-1" aria-live="polite">
+    <div class="loading-screen"><span class="spinner" aria-hidden="true"></span><p>Memuat AKURASI…</p></div>
+  </main>
+
+  <div class="toast-zone" id="toastZone" aria-live="assertive"></div>
+  <dialog class="dialog" id="dialog"></dialog>
+  <dialog class="dialog dlg-lebar" id="dialogBesar"></dialog>
+
+  <footer class="site-foot wrap">
+    <span>© <span id="yearNow">2027</span> Departemen Teknik Geodesi FT UGM · AKURASI · MyDTGD v2.0</span>
+  </footer>
+
+  <script src="../js/vendor/supabase-2.119.1.js" defer></script>
+  <script src="../js/mydtgd-auth.js" defer></script>
+  <script src="js/hitung.js" defer></script>
+  <script src="js/akurasi.js" defer></script>
+</body>
+</html>

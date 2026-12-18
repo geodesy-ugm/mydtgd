@@ -1,0 +1,4 @@
+Daftar Pendaftar Calon Asisten Praktikum/ Tutor Mata Kuliah
+Reg-ID,No,Email,Nama,NIM,No HP,Semester,Kode MK,Nama MK,Kelas,Hari,Jam,Nilai Sebelumnya Teori,Nilai Sebelumnya Praktikum,Status
+1000000000001,1,mhs.lima@mail.ugm.ac.id,Mahasiswa Lima,22/500005/TK/50005,81200000002,Genap 25/26,TKD211207,Praktikum Sistem Basisdata,A,Senin,07:15 - 09:50,A,A,Diterima
+1000000000002,2,mhs.satu@mail.ugm.ac.id,Mahasiswa Satu,23/500001/TK/50001,81343049104,Genap 25/26,MGM211202,Geometri Analitik,B,Senin,09:50 - 11:30,A,-,Ditolak

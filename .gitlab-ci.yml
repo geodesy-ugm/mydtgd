@@ -1,0 +1,114 @@
+stages:
+  - build
+  - webhook
+  - security
+
+variables:
+  SUBPROJECT: "mydtgd/2026"
+
+build_image:
+  stage: build
+  image:
+    name: hub.ugm.id/kaniko-project/executor:v1.23.2-debug
+    entrypoint: [""]
+  tags:
+    - putdev-runner
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "develop" || $CI_COMMIT_BRANCH == "main"'
+      changes:
+        - "docker-compose.*"
+        - ".gitlab-ci.yml"
+      when: manual
+    - if: '$CI_COMMIT_BRANCH == "develop" || $CI_COMMIT_BRANCH == "main"'
+      when: always
+  before_script:
+    - |
+      case "$CI_COMMIT_BRANCH" in
+        main) export IMAGE_TAG="stable" ;;
+        develop) export IMAGE_TAG="latest" ;;
+        *) echo "Unsupported branch $CI_COMMIT_BRANCH"; exit 1 ;;
+      esac
+      export COMMIT_TAG="$CI_COMMIT_SHORT_SHA"
+      echo "Deploy Tag: $IMAGE_TAG"
+      echo "Unique Commit Tag: $COMMIT_TAG"
+    - echo "{\"auths\":{\"${HARBOR_HOST}\":{\"auth\":\"$(printf "%s:%s" "${HARBOR_USERNAME}" "${HARBOR_PASSWORD}" | base64 | tr -d '\n')\"}}}" > /kaniko/.docker/config.json
+  script:
+    - /kaniko/executor
+      --context "${CI_PROJECT_DIR}"
+      --dockerfile "${CI_PROJECT_DIR}/Dockerfile"
+      --destination "${HARBOR_HOST}/${HARBOR_PROJECT}/${SUBPROJECT}:${IMAGE_TAG}"
+      --destination "${HARBOR_HOST}/${HARBOR_PROJECT}/${SUBPROJECT}:${COMMIT_TAG}"
+
+call_portainer:
+  image: hub.ugm.id/infra_dti/runner:ubuntu-jammy
+  stage: webhook
+  tags:
+    - putdev-runner
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "develop" || $CI_COMMIT_BRANCH == "main"'
+      changes:
+        - "docker-compose.*"
+        - ".gitlab-ci.yml"
+      when: manual
+    - if: '$CI_COMMIT_BRANCH == "develop" || $CI_COMMIT_BRANCH == "main"'
+      when: always
+  before_script:
+    - |
+      case "$CI_COMMIT_BRANCH" in
+        main) export PORTAINER_HOOK="${HOOK_PROD}" ;;
+        develop) export PORTAINER_HOOK="${HOOK_STAGING}" ;;
+        *) echo "Unsupported branch $CI_COMMIT_BRANCH"; exit 1 ;;
+      esac
+      echo "Using hook: $PORTAINER_HOOK"
+  script:
+      - echo "Triggering Portainer Webhook..."
+      - |
+        HTTP_RESPONSE=$(curl -s -o /dev/null -w "%{http_code}" -X POST "$PORTAINER_HOOK")
+        if [ "$HTTP_RESPONSE" -eq 204 ] || [ "$HTTP_RESPONSE" -eq 200 ]; then
+            echo "✅ SUCCESS: Webhook accepted by Portainer (HTTP $HTTP_RESPONSE)."
+        elif [ "$HTTP_RESPONSE" -eq 404 ]; then
+            echo "❌ ERROR: Webhook URL not found (HTTP 404)"
+            exit 1
+        elif [ "$HTTP_RESPONSE" -eq 500 ]; then
+            echo "❌ ERROR: Portainer Server Error (HTTP 500)"
+            exit 1
+        else
+            echo "❌ ERROR: Webhook failed with HTTP Code: $HTTP_RESPONSE"
+            exit 1
+        fi
+
+snyk-code-scan:
+  stage: security
+  needs: []
+  image: 
+    name: hub.ugm.id/proxy/snyk/snyk:docker
+    entrypoint: [""]
+  tags:
+    - putdev-runner
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "merge_request_event"'
+      when: manual
+      allow_failure: true
+  before_script:
+    - apk add curl
+  script:
+    - touch snyk-code-report.json
+    - snyk auth "$SNYK_TOKEN"
+    - snyk code test --severity-threshold=medium --json-file-output=snyk-code-report.json || EXIT_CODE=$?
+    - |
+      curl -X POST "https://defectdojo.datacenter.dssdi.ugm.ac.id/api/v2/import-scan/" \
+      -H "Authorization: Token $DEFECTDOJO_TOKEN" \
+      -H "Content-Type: multipart/form-data" \
+      -F "scan_type=Snyk Scan" \
+      -F "file=@snyk-code-report.json" \
+      -F "product_type_name=Sistem Informasi" \
+      -F "product_name=Sistem Informasi ${CI_PROJECT_NAME}"  \
+      -F "engagement_name=Snyk CI Scan $(date +%F)" \
+      -F "auto_create_context=true" \
+      -F "active=true" \
+      -F "verified=true"
+    - echo "Snyk test finished with exit code $EXIT_CODE"
+    - exit $EXIT_CODE
+  allow_failure:
+    exit_codes: 1
+

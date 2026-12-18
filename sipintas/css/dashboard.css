@@ -1,0 +1,91 @@
+body {
+    min-height: 100vh;
+    display: flex;
+}
+
+.sidebar {
+    /* 1. Kunci ukuran di satu angka pasti, bukan range */
+    width: 260px;
+    min-width: 260px;
+    max-width: 260px;
+    background-color: #0d6efd;
+    color: white;
+    
+    /* 2. JANGAN pakai 'all'. Transisikan lebarnya saja agar dropdown tidak memicu animasi melar */
+    transition: width 0.3s ease, min-width 0.3s ease, max-width 0.3s ease;
+    
+    /* 3. Tahan konten agar tidak merusak lebar saat meleber */
+    overflow-x: hidden;
+    flex-shrink: 0;
+}
+
+/* 4. Pastikan ukuran saat dikecilkan (collapse) juga terkunci pasti */
+.sidebar.collapsed {
+    width: 70px;
+    min-width: 70px;
+    max-width: 70px;
+}
+
+.sidebar .nav-link {
+    color: white;
+    white-space: nowrap; /* Mencegah teks turun ke bawah */
+}
+.sidebar .nav-link:hover {
+    background-color: rgba(255,255,255,0.2);
+}
+.sidebar .nav-link.active {
+    background-color: rgba(255,255,255,0.3);
+}
+.sidebar .nav-link .label {
+    transition: opacity 0.3s;
+}
+.sidebar.collapsed .nav-link .label {
+    opacity: 0;
+    pointer-events: none;
+}
+.sidebar .toggle-btn {
+    cursor: pointer;
+    padding: 10px;
+    display: flex;
+    justify-content: flex-end;
+    color: white;
+}
+.sidebar.collapsed .toggle-btn {
+    justify-content: center;
+}
+.content {
+    flex: 1;
+    padding: 20px;
+    background-color: #f8f9fa;
+    transition: margin-left 0.3s;
+}
+
+/* --- Tambahan CSS Profil Sidebar --- */
+.user-profile {
+    transition: all 0.3s ease;
+    overflow: hidden;
+}
+
+.profile-img {
+    transition: all 0.3s ease;
+    border: 2px solid rgba(255, 255, 255, 0.5);
+    background-color: white; /* Antisipasi jika background foto transparan */
+}
+
+/* Saat sidebar dikecilkan */
+.sidebar.collapsed .profile-img {
+    width: 40px !important;
+    height: 40px !important;
+}
+
+.sidebar.collapsed .user-profile .label {
+    opacity: 0;
+    height: 0;
+    pointer-events: none;
+    margin: 0 !important;
+    overflow: hidden;
+}
+
+.sidebar.collapsed hr.label {
+    display: none;
+}
