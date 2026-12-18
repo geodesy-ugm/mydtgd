@@ -196,6 +196,9 @@
       previu: "akhir", urutPreviu: ["proposal", "publikasi", "akhir"], adminKontak: "afiat@ugm.ac.id",
       // Previu satu tahap (3 Des): Previu Nilai Proposal Tesis & Previu Nilai Naskah Publikasi Tesis
       previuTahap: { proposal: ["proposal"], publikasi: ["publikasi"] },
+      // Magister by Research (18 Des): kolom tugas_akhir.program = "mbr" -> Naskah Publikasi 1 & 2 (rubrik sama);
+      // NA = (2 x Proposal + 5 x Seminar Tesis + 1 x rata-rata naskah 1 & 2) / 8. Reguler tetap satu naskah.
+      programMBR: true,
       previuPeran: { ketua: "Ketua", penguji1: "Anggota", penguji2: "Pembimbing" },
     },
     disertasi: {
@@ -347,7 +350,13 @@
   const labelPeran = (tahap, peran) => (peranTahap(tahap).find((x) => x.peran === peran) || {}).label || PERAN[peran] || peran;
   const hasilList = (tahap) => ((OPSI[JENIS] || {})[tahap]) || HASIL[tahap] || [];
   const labelHasil = (tahap, kode) => kode ? ((hasilList(tahap).find(([v]) => v === kode) || [, kode])[1]) : "";
-  const labelTahap = (r) => (TAHAP[r.tahap] || r.label_tahap || r.tahap) + (JENIS === "disertasi" && r.tahap === "publikasi" ? ` ke-${r.ke || 1}` : "");
+  const labelTahap = (r) => (TAHAP[r.tahap] || r.label_tahap || r.tahap) + (JENIS === "disertasi" && r.tahap === "publikasi" ? ` ke-${r.ke || 1}`
+    : J.programMBR && r.tahap === "publikasi" && (r.program === "mbr" || (r.ke || 1) > 1) ? ` ${r.ke || 1}` : "");
+  /** Label komponen pada rumus nilai akhir: tesis MBR memakai rata-rata Naskah Publikasi 1 & 2. */
+  const labelBobot = (tp, mbr) => (tp === "publikasi" && mbr ? `rata-rata ${TAHAP.publikasi} 1 & 2` : TAHAP[tp]);
+  const LABEL_PROGRAM = { reguler: "Reguler", mbr: "Magister by Research (MBR)" };
+  const lencanaMBR = (r) => (J.programMBR && r && r.program === "mbr"
+    ? h("span", { class: "badge info", title: `${LABEL_PROGRAM.mbr}: dua ${TAHAP.publikasi.toLowerCase()}`, text: "MBR" }) : null);
   const adaBA = (tahap) => !J.ba || J.ba.includes(tahap);
 
   /** Penguji/promotor eksternal (tamu) — hanya terbaca admin SIPINTAS (RLS core.tamu). */
@@ -918,7 +927,7 @@
    * bisaUbah: admin atau penilai ujian publikasi yang masih terbuka (diperiksa ulang oleh RPC).
    * ke: nomor naskah (disertasi 1–3; tesis selalu 1). Skor tempat publikasi per jenis tugas akhir.
    */
-  async function kartuPublikasi(taId, bisaUbah, onUbah, ke = 1) {
+  async function kartuPublikasi(taId, bisaUbah, onUbah, ke = 1, bernomor = false) {
     const dis = JENIS === "disertasi";
     const [ref, rows] = await Promise.all([refPublikasi(dis ? "disertasi" : "tesis"),
       q(SP().from("v_publikasi").select("*").eq("tugas_akhir_id", taId).eq("ke", ke))]);
@@ -956,7 +965,7 @@
       } catch (e) { if (!otomatis) toast(pesanError(e), "bad"); return false; }
     }
     const el = h("div", { class: "card" },
-      h("div", { class: "split" }, h("h2", { text: dis ? `Data publikasi ke-${ke}` : "Data publikasi" }),
+      h("div", { class: "split" }, h("h2", { text: dis ? `Data publikasi ke-${ke}` : bernomor ? `Data publikasi ${ke}` : "Data publikasi" }),
         bisaUbah ? h("button", { class: "btn btn-outline btn-sm", type: "button", text: "Simpan data publikasi", on: { click: () => simpan() } }) : null),
       h("div", { class: "form-grid" },
         h("div", { class: "field span-all" }, h("label", { text: dis ? "Judul publikasi" : "Judul artikel (naskah publikasi)" }), fJudul),
@@ -1050,7 +1059,7 @@
       if (!terkunci && nilai !== null && (inp.value === "" || inp.dataset.manual !== "1")) { inp.value = nilai; hitung(); }
     }
     if (kartu.tahap === "publikasi") {
-      pub = await kartuPublikasi(kartu.tugas_akhir_id, !terkunci, terapkanSaran, kartu.ke || 1);
+      pub = await kartuPublikasi(kartu.tugas_akhir_id, !terkunci, terapkanSaran, kartu.ke || 1, kartu.program === "mbr");
       if (inputs[butirSaran && butirSaran.no] && inputs[butirSaran.no].value !== "") inputs[butirSaran.no].dataset.manual = "1";
     }
 
@@ -1099,7 +1108,7 @@
         })),
         h("p", { class: "muted small", style: { margin: "6px 0 0" }, text: `Huruf di samping nilai Anda hanya gambaran. Huruf resmi dihitung dari Nilai Akhir ${J.nama} (gabungan nilai seluruh penguji, ${(() => {
           const bt = J.bobotTahap || { proposal: 1, akhir: 3 };
-          const d = (J.urutPreviu || J.tahap).filter((t) => bt[t] != null).map((t) => `${TAHAP[t]} ×${bt[t]}`);
+          const d = (J.urutPreviu || J.tahap).filter((t) => bt[t] != null).map((t) => `${labelBobot(t, kartu.program === "mbr")} ×${bt[t]}`);
           return d.length > 1 ? d.slice(0, -1).join(", ") + " dan " + d[d.length - 1] : d.join("");
         })()}).` }));
       hitung();
@@ -1248,7 +1257,9 @@
     const urutPreviu = J.previu && kartu.tahap === J.previu ? (J.urutPreviu || J.tahap)
       : J.previuTahap && J.previuTahap[kartu.tahap] ? J.previuTahap[kartu.tahap] : null;
     const previuTunggal = !!urutPreviu && urutPreviu.length === 1;      // previu satu tahap (proposal skripsi/tesis, naskah publikasi tesis)
-    const judulPreviu = previuTunggal ? `${TAHAP[urutPreviu[0]].replace(/^Seminar /, "")} ${J.nama}` : J.nama;
+    const mbrKartu = kartu.program === "mbr";
+    const judulPreviu = previuTunggal
+      ? `${(TAHAP[urutPreviu[0]] + (urutPreviu[0] === "publikasi" && mbrKartu ? " " + (kartu.ke || 1) : "")).replace(/^Seminar /, "")} ${J.nama}` : J.nama;
     const previu = urutPreviu ? panelPreviu() : null;
     function panelPreviu() {
       let data = null, ref = null;
@@ -1277,9 +1288,15 @@
         const kolom = [], ket = [];
         let sementara = false;
         const naTahap = {};
-        const urut = urutPreviu;
-        urut.forEach((tp) => {
-          const u = (data.ujian || []).find((x) => x.tahap === tp);
+        // tesis MBR: Naskah Publikasi 1 & 2 jadi dua kolom, masing-masing setengah bobot publikasi (= rata-rata x 1)
+        const mbr = data.program === "mbr" || mbrKartu;
+        const urut = urutPreviu.flatMap((tp) => tp === "publikasi" && mbr && !previuTunggal ? [1, 2].map((ke) => ({ tp, ke, bagi: 2 }))
+          : [{ tp, ke: tp === "publikasi" && previuTunggal ? (kartu.ke || 1) : 1, bagi: 1 }]);
+        const kunci = (it) => `${it.tp}|${it.ke}`;
+        const namaIt = (it) => TAHAP[it.tp] + (it.tp === "publikasi" && mbr ? ` ${it.ke}` : "");
+        urut.forEach((it) => {
+          const tp = it.tp;
+          const u = (data.ujian || []).find((x) => x.tahap === tp && (x.ke || 1) === it.ke);
           const bobot = ref.peran.filter((b) => b.tahap === tp).sort((a, b) => PERAN_URUT.indexOf(a.peran) - PERAN_URUT.indexOf(b.peran));
           let sb = 0, sw = 0, lengkap = !!u && bobot.length > 0;
           const sel = bobot.map((b) => {
@@ -1294,14 +1311,15 @@
             const label = J.previuPeran ? J.previuPeran[b.peran] : labelPeran(tp, b.peran).replace(/ \(Pembimbing\)$/, "");
             return { label, v, st, saya: u && u.ujian_id === ujianId && b.peran === peran };
           });
-          naTahap[tp] = lengkap && sw ? Math.round((sb / sw) * 1e4) / 1e4 : null;   // sama dengan v_nilai_ujian (4 desimal)
-          kolom.push({ tp, judul: TAHAP[tp] + (u && u.percobaan > 1 ? ` (percobaan ke-${u.percobaan})` : ""), sel, ada: !!u });
-          if (!u) ket.push(`${TAHAP[tp]} belum ada.`);
+          naTahap[kunci(it)] = lengkap && sw ? Math.round((sb / sw) * 1e4) / 1e4 : null;   // sama dengan v_nilai_ujian (4 desimal)
+          kolom.push({ tp, key: kunci(it), judul: namaIt(it) + (u && u.percobaan > 1 ? ` (percobaan ke-${u.percobaan})` : ""), sel, ada: !!u });
+          if (!u) ket.push(`${namaIt(it)} belum ada.`);
         });
         const wt = (tp) => Number((ref.tahap.find((b) => b.tahap === tp) || {}).bobot || J.bobotTahap[tp] || 1);
-        const na = urut.every((tp) => naTahap[tp] !== null)
-          ? bulat2(urut.reduce((a, tp) => a + wt(tp) * naTahap[tp], 0) / urut.reduce((a, tp) => a + wt(tp), 0)) : null;
-        const totalBobot = urut.reduce((a, tp) => a + wt(tp), 0);
+        const wIt = (it) => wt(it.tp) / it.bagi;
+        const na = urut.every((it) => naTahap[kunci(it)] !== null)
+          ? bulat2(urut.reduce((a, it) => a + wIt(it) * naTahap[kunci(it)], 0) / urut.reduce((a, it) => a + wIt(it), 0)) : null;
+        const totalBobot = urut.reduce((a, it) => a + wIt(it), 0);
         const huruf = na === null ? null : (ref.skala.find((x) => Number(x.batas_bawah) <= na) || {}).huruf || "—";
         const lencana = { final: ["ok", "final"], terkirim: ["info", "terkirim"], draf: ["warn", "draf"], isian: ["warn", "isian Anda"], belum: ["dim", "belum"] };
         const uIni = (data.ujian || []).find((x) => x.ujian_id === ujianId);
@@ -1319,13 +1337,13 @@
                 h("th", { rowspan: 2, class: "grup akhir", text: "Nilai " + (previuTunggal ? judulPreviu : "Akhir " + J.nama) }), h("th", { rowspan: 2, class: "grup akhir", text: "Huruf" })),
               h("tr", null, kolom.map((k) => [...k.sel.map((c) => h("th", { class: "num", text: c.label })), previuTunggal ? null : h("th", { class: "num na", text: "NA" })]))),
             h("tbody", null, h("tr", null,
-              kolom.map((k) => [...k.sel.map(td), previuTunggal ? null : h("td", { class: "num na", text: f2(naTahap[k.tp] === null ? null : bulat2(naTahap[k.tp])) })]),
+              kolom.map((k) => [...k.sel.map(td), previuTunggal ? null : h("td", { class: "num na", text: f2(naTahap[k.key] === null ? null : bulat2(naTahap[k.key])) })]),
               h("td", { class: "num akhir", text: f2(na) }), h("td", { class: "num akhir huruf", text: huruf || "—" }))))),
           h("p", { class: "muted small", style: { marginTop: "8px" } },
-            previuTunggal ? `Nilai ${judulPreviu} = ${J.rumus}. ` : `NA tahap = ${J.rumus}; Nilai Akhir = (${urut.map((tp) => `${wt(tp)} × NA ${TAHAP[tp]}`).join(" + ")}) / ${totalBobot}. `,
+            previuTunggal ? `Nilai ${judulPreviu} = ${J.rumus}. ` : `NA tahap = ${J.rumus}; Nilai Akhir = (${urut.map((it) => `${angkaID(wIt(it))} × NA ${namaIt(it)}`).join(" + ")}) / ${angkaID(totalBobot)}${mbr ? ` (Magister by Research: ${TAHAP.publikasi} 1 & 2 dirata-rata)` : ""}. `,
             `Huruf ${J.kecil}: ${ref.skala.filter((x) => Number(x.batas_bawah) > 0).map((x) => `${x.huruf} ≥ ${Number(x.batas_bawah)}`).join(", ")}, selain itu E. `,
             sementara ? h("b", { text: musAktif ? "Belum terkunci — nilai masih dapat diubah sampai disepakati. " : "Masih sementara — ada nilai draf/isian yang belum dikirim. " }) : "Semua nilai sudah final. ",
-            previuTunggal ? `Huruf ini hanya gambaran; huruf resmi dari Nilai Akhir ${J.nama} (${(J.urutPreviu || J.tahap).map((tp) => `${TAHAP[tp]} ×${wt(tp)}`).join(", ")}). ` : "",
+            previuTunggal ? `Huruf ini hanya gambaran; huruf resmi dari Nilai Akhir ${J.nama} (${(J.urutPreviu || J.tahap).map((tp) => `${labelBobot(tp, mbr)} ×${wt(tp)}`).join(", ")}). ` : "",
             ket.join(" ")),
           infoMus);
       }
@@ -1666,10 +1684,12 @@
     const tampilkanNA = JENIS === "skripsi" ? kartu.tahap === "akhir" : kartu.tahap !== "proposal";
     tampil(
       kembali(isAdmin && !ketua ? R(`/admin/ta/${kartu.tugas_akhir_id}`) : R(), "Kembali"),
-      kepala(`Berita Acara · ${TAHAP[kartu.tahap]}`, kartu.nama, `${kartu.nim} · ${tgl(ujian.tanggal)}`,
+      kepala(`Berita Acara · ${labelTahap(kartu)}`, kartu.nama, `${kartu.nim} · ${tgl(ujian.tanggal)}`,
         !bisaUbah ? h("span", { class: "badge dim", text: ujian.dikunci ? "Ujian dikunci" : "Hanya baca" }) : null),
       wadahInfo,
-      kartu.tahap === "publikasi" ? h("div", { class: "notice info", text: "Jadwal dan tim penguji naskah publikasi mengikuti seminar tesis." }) : null,
+      kartu.tahap === "publikasi" ? h("div", { class: "notice info", text: kartu.program === "mbr"
+        ? `Magister by Research: ${labelTahap(kartu)} dari dua naskah. Jadwal dan tim penguji dibuat mengikuti seminar tesis; admin dapat mengubahnya terpisah.`
+        : "Jadwal dan tim penguji naskah publikasi mengikuti seminar tesis." }) : null,
       bisaUbah && J.tutupOtomatis && adaHasil ? h("div", { class: "notice info", text: "Isi hasil berita acara setelah musyawarah. Bila semua nilai sudah masuk dan hasil BA terisi, ujian otomatis Selesai & dikunci 24 jam setelah nilai terakhir masuk (kecuali admin menutupnya lebih dulu); setelah itu BA tidak bisa diubah." }) : null,
       h("div", { class: "grid grid-cols-2" },
         h("div", { class: "card" },
@@ -1915,23 +1935,29 @@
       info.textContent = `${rows.length} dari ${data.length} mahasiswa`;
       const awal = (fr.page - 1) * fr.size;
       tbody.replaceChildren(...potong(rows, fr).map((r, i) => h("tr", { class: "click", tabindex: 0, on: { click: () => detailRekap(r), keydown: (e) => e.key === "Enter" && detailRekap(r) } },
-        h("td", { class: "muted", text: awal + i + 1 }), h("td", { class: "nowrap", text: r.nim }), h("td", { text: r.nama }),
+        h("td", { class: "muted", text: awal + i + 1 }), h("td", { class: "nowrap", text: r.nim }), h("td", null, r.nama, lencanaMBR(r) ? " " : null, lencanaMBR(r)),
         h("td", { class: "small", title: r.pembimbing || "", text: r.pembimbing_pendek || "—" }),
         saya ? h("td", { class: "small", text: labelPeranSaya(r) }) : null,
         h("td", { class: "nowrap", text: tgl(r.akhir_tanggal) }), h("td", null, badgeStatusTA(r.status)),
-        J.tahap.map((t) => h("td", { class: "num", text: f2(r[NILAI_TAHAP[t]]) })),
+        J.tahap.map((t) => t === "publikasi" && r.program === "mbr"
+          ? h("td", { class: "num", title: `Naskah Publikasi 1: ${f2(r.nilai_publikasi1)} · Naskah Publikasi 2: ${f2(r.nilai_publikasi2)} (dirata-rata)` },
+            h("div", { text: f2(r[NILAI_TAHAP[t]]) }), h("div", { class: "muted small nowrap", text: `${f2(r.nilai_publikasi1)} | ${f2(r.nilai_publikasi2)}` }))
+          : h("td", { class: "num", text: f2(r[NILAI_TAHAP[t]]) })),
         h("td", { class: "num", text: r.nilai_ta === null ? "—" : f2(r.nilai_ta) }),
         h("td", null, r.huruf ? h("span", { class: "badge ok", text: r.huruf }) : h("span", { class: "badge dim", text: "Belum lengkap" })))));
       pagerBox.replaceChildren(pager(rows.length, fr, isiTabel));
     }
     function csv() {
       const rows = saring();
-      const head = ["NIM", "Nama", "Pembimbing", "Status", "Tgl Seminar Proposal", "Tgl Sidang (" + TAHAP.akhir + ")",
-        ...J.tahap.map((t) => `Nilai ${TAHAP[t]}`), "Nilai Akhir", "Huruf", "Judul"];
+      const mbrKol = !!J.programMBR;      // tesis: kolom program + nilai naskah publikasi 1 & 2
+      const head = ["NIM", "Nama", "Pembimbing", "Status", ...(mbrKol ? ["Program"] : []), "Tgl Seminar Proposal", "Tgl Sidang (" + TAHAP.akhir + ")",
+        ...J.tahap.map((t) => `Nilai ${TAHAP[t]}`), ...(mbrKol ? [`Nilai ${TAHAP.publikasi} 1`, `Nilai ${TAHAP.publikasi} 2`] : []), "Nilai Akhir", "Huruf", "Judul"];
       const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
       const n = (v) => v === null || v === undefined ? "" : Number(v).toFixed(2);
-      const lines = [head.map(esc).join(",")].concat(rows.map((r) => [r.nim, r.nama, r.pembimbing, STATUS_TA[r.status], r.proposal_tanggal, r.akhir_tanggal,
-        ...J.tahap.map((t) => n(r[NILAI_TAHAP[t]])), r.nilai_ta ?? "", r.huruf ?? "", r.judul_akhir || r.judul_proposal].map(esc).join(",")));
+      const lines = [head.map(esc).join(",")].concat(rows.map((r) => [r.nim, r.nama, r.pembimbing, STATUS_TA[r.status],
+        ...(mbrKol ? [r.program === "mbr" ? "MBR" : "Reguler"] : []), r.proposal_tanggal, r.akhir_tanggal,
+        ...J.tahap.map((t) => n(r[NILAI_TAHAP[t]])), ...(mbrKol ? [n(r.nilai_publikasi1), r.program === "mbr" ? n(r.nilai_publikasi2) : ""] : []),
+        r.nilai_ta ?? "", r.huruf ?? "", r.judul_akhir || r.judul_proposal].map(esc).join(",")));
       const blob = new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
       const a = h("a", { href: URL.createObjectURL(blob), download: `Rekap Nilai ${J.nama} ${tglLokal()}.csv` });
       document.body.append(a); a.click(); a.remove();
@@ -1951,7 +1977,8 @@
           : lvl === "pemantau" ? "Mode pemantau: hanya melihat. Klik baris untuk rincian." : "Klik baris untuk melihat rincian nilai dan unduh dokumen.",
         h("button", { class: "btn btn-outline", type: "button", text: "Unduh CSV", on: { click: csv } })),
       JENIS === "tesis" ? h("p", { class: "muted small", style: { marginBottom: "12px" },
-        text: "Nilai akhir tesis = (2 × Proposal + 5 × Seminar Tesis + 1 × Naskah Publikasi) / 8; muncul bila ketiganya final." }) : null,
+        text: "Nilai akhir tesis = (2 × Proposal + 5 × Seminar Tesis + 1 × Naskah Publikasi) / 8; muncul bila semua komponen final. "
+          + "Magister by Research (MBR): Naskah Publikasi = rata-rata Naskah Publikasi 1 & 2 (keduanya harus final)." }) : null,
       h("div", { class: "stats" },
         h("div", { class: "stat" }, h("b", { text: data.length }), h("span", { text: "Mahasiswa" })),
         h("div", { class: "stat" }, h("b", { text: data.filter((r) => r.nilai_ta !== null).length }), h("span", { text: "Nilai akhir lengkap" })),
@@ -1977,13 +2004,13 @@
         q(SP().from("v_nilai_ujian").select("*").eq("tugas_akhir_id", r.tugas_akhir_id)),
         q(SP().from("v_pi").select("pi,rata").eq("tugas_akhir_id", r.tugas_akhir_id).order("pi")),
       ]) : [await q(SP().rpc("rincian_nilai", { p_tugas_akhir_id: r.tugas_akhir_id })), []];
-      nilai.sort((a, b) => J.tahap.indexOf(a.tahap) - J.tahap.indexOf(b.tahap) || a.percobaan - b.percobaan);
+      nilai.sort((a, b) => J.tahap.indexOf(a.tahap) - J.tahap.indexOf(b.tahap) || (a.ke || 1) - (b.ke || 1) || a.percobaan - b.percobaan);
       dlg.replaceChildren(
         h("div", { class: "dlg-body" },
-          h("h2", { text: r.nama }), h("p", { class: "muted", text: `${r.nim} · ${r.pembimbing || ""}` }),
+          h("h2", { text: r.nama }), h("p", { class: "muted", text: `${r.nim} · ${r.pembimbing || ""}${J.programMBR && r.program === "mbr" ? " · " + LABEL_PROGRAM.mbr : ""}` }),
           h("div", { class: "table-wrap" }, h("table", { class: "data" },
             h("thead", null, h("tr", null, ["Tahap", J.PERAN_PENDEK.ketua, J.PERAN_PENDEK.penguji1, J.PERAN_PENDEK.penguji2, "Nilai"].map((t, i) => h("th", { class: i ? "num" : "", text: t })))),
-            h("tbody", null, nilai.map((n) => h("tr", null, h("td", { text: `${TAHAP[n.tahap]}${n.percobaan > 1 ? " (ke-" + n.percobaan + ")" : ""}` }),
+            h("tbody", null, nilai.map((n) => h("tr", null, h("td", { text: `${labelTahap({ ...n, program: r.program })}${n.percobaan > 1 ? " (percobaan ke-" + n.percobaan + ")" : ""}` }),
               h("td", { class: "num", text: f2(n.nilai_ketua) }), h("td", { class: "num", text: f2(n.nilai_penguji1) }),
               h("td", { class: "num", text: f2(n.nilai_penguji2) }), h("td", { class: "num", text: f2(n.nilai_ujian) })))))),
           h("p", null, h("b", { text: "Nilai akhir: " }), r.nilai_ta === null ? "belum lengkap" : `${f2(r.nilai_ta)} (${r.huruf})`),
@@ -2142,7 +2169,7 @@
       J.pendaftaran ? q(SP().from("pendaftaran").select("tahap").eq("jenis", JENIS).eq("status", "baru")).catch(() => []) : Promise.resolve([]),
     ]);
     data.forEach((t) => { t._jadwal = [t.akhir_tanggal, t.proposal_tanggal].filter(Boolean).sort().pop() || null; t.publikasi_tanggal = t.akhir_tanggal;
-      t._tertahan = J.tahap.some((tp) => (infoTutup.by.get(t[tp + "_id"]) || {}).tertahan); });
+      t._tertahan = J.tahap.some((tp) => (infoTutup.by.get(t[tp + "_id"]) || {}).tertahan) || !!(t.publikasi2_id && (infoTutup.by.get(t.publikasi2_id) || {}).tertahan); });
     const tbody = h("tbody"), pagerBox = h("div");
     const info = h("span", { class: "muted small" });
     const hitungStatus = (s) => data.filter((t) => t.status === s).length;
@@ -2170,6 +2197,15 @@
             ? h("span", { class: "badge " + (it.tertahan ? "bad" : "warn"), title: `Semua nilai masuk ${tglJam(it.final_at)}. Ujian baru ditutup otomatis setelah hasil Berita Acara diisi.`, text: "BA belum diisi" })
           : h("span", { class: "badge info", title: `Semua nilai masuk ${tglJam(it.final_at)}. Bila tidak ditutup manual, ujian otomatis Selesai & dikunci.`, text: "otomatis selesai " + tglJam(it.tutup_at) })) : null);
     };
+    // tesis MBR: naskah publikasi 1 & 2 (jadwal bisa berbeda dari seminar tesis; tanggalnya ada di halaman detail)
+    const selMBR = (t) => h("div", { class: "small" }, [["publikasi", 1], ["publikasi2", 2]].map(([k, ke]) => {
+      const id = t[k + "_id"];
+      if (!id) return h("div", { class: "muted", text: `${ke}: —` });
+      const it = infoTutup.by.get(id);
+      return h("div", null, h("b", { text: `Naskah ${ke} ` }), progres(Number(t[k + "_final"])),
+        t[k + "_dikunci"] ? h("span", { class: "badge dim", text: "dikunci" }) : null,
+        it ? h("span", { class: "badge info", title: `Semua nilai masuk ${tglJam(it.final_at)}.`, text: "otomatis selesai " + tglJam(it.tutup_at) }) : null);
+    }));
     function isiTabel() {
       const c = fa.cari.toLowerCase();
       let rows = data.filter((t) => (!c || [t.nama, t.nim, t.pembimbing, t.judul_proposal, t.judul_akhir].some((x) => String(x || "").toLowerCase().includes(c)))
@@ -2182,10 +2218,10 @@
       const buka = (t) => (location.hash = R(`/admin/ta/${t.id}`));
       tbody.replaceChildren(...potong(rows, fa).map((t) => h("tr", { class: "click", tabindex: 0, on: { click: () => buka(t), keydown: (e) => e.key === "Enter" && buka(t) } },
         h("td", { class: "nowrap", text: t.nim }),
-        h("td", null, h("div", { style: { fontWeight: 700 }, text: t.nama }), perluDicek(t) ? h("span", { class: "badge warn", text: "Perlu dicek" }) : null,
+        h("td", null, h("div", { style: { fontWeight: 700 }, text: t.nama }), lencanaMBR(t), perluDicek(t) ? h("span", { class: "badge warn", text: "Perlu dicek" }) : null,
           revisiTerlambat(t) ? h("span", { class: "badge bad", title: "Lebih dari 1 bulan sejak ujian; pertimbangkan sidang ulang", text: "Revisi > 1 bulan" }) : null),
         h("td", { class: "small", text: t.pembimbing || "— belum ada —" }),
-        h("td", null, badgeStatusTA(t.status)), J.tahap.map((tp) => h("td", null, sel(tp, t))))));
+        h("td", null, badgeStatusTA(t.status)), J.tahap.map((tp) => h("td", null, tp === "publikasi" && t.program === "mbr" ? selMBR(t) : sel(tp, t))))));
       pagerBox.replaceChildren(pager(rows.length, fa, isiTabel));
     }
     const cari = h("input", { class: "input grow", type: "search", placeholder: "Cari nama, NIM, pembimbing, judul…", value: fa.cari,
@@ -3110,11 +3146,20 @@
     const fLN = h("input", { class: "input", type: "url", value: t.link_naskah || "", placeholder: "https://…" });
     const fCat = h("textarea", { class: "input", rows: 2, value: t.catatan_admin || "", placeholder: "Catatan internal admin (kosongkan bila sudah beres)" });
     const [fMulai, fSelesai] = fieldTanggalTA(t);
+    const mbr = !!J.programMBR && t.program === "mbr";
+    const fProgram = J.programMBR ? h("select", { class: "input" }, Object.entries(LABEL_PROGRAM).map(([k, v]) => h("option", { value: k, text: v, selected: (t.program || "reguler") === k }))) : null;
 
     async function simpanTA() {
       for (const [f, n] of [[fLP, "proposal"], [fLN, "naskah"]]) if (f.value.trim() && !/^https:\/\//.test(f.value.trim())) return toast(`Tautan ${n} harus diawali https://`, "bad");
       if (fPb2.value && fPb2.value === fPb.value) return toast("Pembimbing utama dan pendamping tidak boleh orang yang sama.", "bad");
+      const gantiProgram = fProgram && fProgram.value !== (t.program || "reguler");
+      if (gantiProgram && !(await dialog({ title: `Ubah program menjadi ${LABEL_PROGRAM[fProgram.value]}?`,
+        body: fProgram.value === "mbr"
+          ? `Mahasiswa MBR dinilai dengan dua naskah publikasi (rubrik sama). Nilai akhir = (2 × ${TAHAP.proposal} + 5 × ${TAHAP.akhir} + 1 × rata-rata ${TAHAP.publikasi} 1 & 2) / 8.${t.akhir_id ? ` ${TAHAP.publikasi} 2 langsung dibuat dengan jadwal & tim ${TAHAP.akhir}.` : ""}`
+          : `${TAHAP.publikasi} 2 yang belum dinilai akan dihapus; nilai akhir kembali memakai satu naskah publikasi.`,
+        ok: "Ubah program" }))) return;
       try {
+        if (gantiProgram) await q(SP().from("tugas_akhir").update({ program: fProgram.value }).eq("id", id));
         await q(SP().from("tugas_akhir").update({
           status: fStatus.value, judul_proposal: fJP.value.trim() || null, judul_akhir: fJA.value.trim() || null,
           link_proposal: fLP.value.trim() || null, link_naskah: fLN.value.trim() || null, catatan_admin: fCat.value.trim() || null,
@@ -3146,7 +3191,8 @@
         h("div", { class: "field" }, h("label", { text: "Pembimbing utama" }), fPb,
           h("span", { class: "hint", text: `Otomatis menjadi ${J.slotNama} di setiap ujian. Mengganti pembimbing juga mengganti ${J.slotNama} pada ujian yang masih terbuka.` })),
         h("div", { class: "field" }, h("label", { text: "Pembimbing pendamping (opsional)" }), fPb2),
-        h("div", { class: "field" }),
+        fProgram ? h("div", { class: "field" }, h("label", { text: "Program" }), fProgram,
+          h("span", { class: "hint", text: `Magister by Research: dua ${TAHAP.publikasi.toLowerCase()} (rubrik sama), nilai akhir memakai rata-ratanya.` })) : h("div", { class: "field" }),
         h("div", { class: "field" }, h("label", { text: "Mulai bimbingan" }), fMulai),
         h("div", { class: "field" }, h("label", { text: "Tanggal lulus / berhenti" }), fSelesai,
           h("span", { class: "hint", text: "Terisi otomatis saat status Selesai/Batal (tanggal ujian terakhir); boleh dikoreksi." })),
@@ -3159,19 +3205,22 @@
         h("button", { class: "btn btn-danger btn-sm", type: "button", text: "Hapus data", on: { click: hapusTA } }),
         h("button", { class: "btn btn-primary", type: "button", text: `Simpan data ${J.kecil}`, on: { click: simpanTA } })));
 
-    // --- data publikasi (tesis)
-    const pub = J.tahap.includes("publikasi") ? await kartuPublikasi(id, true, null) : null;
+    // --- data publikasi (tesis; MBR: naskah 1 & 2, masing-masing digabung dengan kartu ujiannya)
+    const pubKe = mbr ? [1, 2] : [1];
+    const pubKartu = J.tahap.includes("publikasi") ? await Promise.all(pubKe.map((ke) => kartuPublikasi(id, true, null, ke, mbr))) : [];
+    const pub = !mbr ? pubKartu[0] || null : null;
 
-    // --- ujian per tahap
-    const blokUjian = J.tahap.map((tahap) => {
-      const list = ujianAll.filter((u) => u.tahap === tahap);
+    // --- ujian per tahap (MBR: naskah publikasi 1 & 2 dengan jadwal & tim yang boleh diubah terpisah)
+    const blokUjian = J.tahap.flatMap((tahap) => (tahap === "publikasi" ? pubKe : [1]).map((ke) => {
+      const list = ujianAll.filter((u) => u.tahap === tahap && (u.ke || 1) === ke);
       const aktif = list.filter((u) => u.status !== "dibatalkan").slice(-1)[0];
       const riwayat = list.filter((u) => u !== aktif);
-      const ikut = tahap === "publikasi";                 // jadwal & panel mengikuti seminar akhir
+      const ikut = tahap === "publikasi" && !mbr;         // Reguler: jadwal & panel mengikuti seminar akhir (hanya baca)
+      const judulBlok = TAHAP[tahap] + (tahap === "publikasi" && mbr ? ` ${ke}` : "");
       const isi = [];
       if (!aktif) {
-        if (ikut) {
-          isi.push(h("div", { class: "notice info", text: `Ujian naskah publikasi dibuat otomatis saat ${TAHAP.akhir.toLowerCase()} dijadwalkan; jadwal dan tim penguji mengikuti ${TAHAP.akhir.toLowerCase()}.` }));
+        if (tahap === "publikasi") {
+          isi.push(h("div", { class: "notice info", text: `Ujian ${judulBlok.toLowerCase()} dibuat otomatis saat ${TAHAP.akhir.toLowerCase()} dijadwalkan; jadwal dan tim penguji mengikuti ${TAHAP.akhir.toLowerCase()}${mbr ? " (setelah itu boleh diubah terpisah)" : ""}.` }));
         } else {
           const fTgl = h("input", { class: "input", type: "date" });
           isi.push(!t.pembimbing_id
@@ -3187,14 +3236,16 @@
                 } } })));
         }
       } else {
+        if (tahap === "publikasi" && mbr) isi.push(h("div", { class: "notice info", text: `Dibuat otomatis dengan jadwal & tim ${TAHAP.akhir}. Boleh diubah terpisah di sini; selama isian belum diubah, perubahan ${TAHAP.akhir} ikut diterapkan.` }));
         isi.push(formUjian(aktif, penguji.filter((p) => p.ujian_id === aktif.id), dosen, t, muatUlang, list, ikut));
       }
       if (riwayat.length) isi.push(h("p", { class: "muted small", style: { marginTop: "10px" } },
         "Riwayat: ", riwayat.map((u) => `percobaan ${u.percobaan} (${STATUS_UJIAN[u.status]}, ${tgl(u.tanggal)})`).join("; ")));
-      return h("div", { class: "card" }, h("div", { class: "split" }, h("h2", { text: TAHAP[tahap] }),
+      const kartuUjian = h("div", { class: "card" }, h("div", { class: "split" }, h("h2", { text: judulBlok }),
         aktif ? h("div", { class: "actions" }, h("span", { class: "badge " + (aktif.status === "selesai" ? "ok" : aktif.status === "dibatalkan" ? "dim" : ""), text: STATUS_UJIAN[aktif.status] }),
           aktif.dikunci ? h("span", { class: "badge dim", text: "Nilai dikunci" }) : null, aktif.percobaan > 1 ? h("span", { class: "badge warn", text: "Percobaan ke-" + aktif.percobaan }) : null) : null), isi);
-    });
+      return tahap === "publikasi" && mbr ? h("div", { class: "pub-group" }, pubKartu[ke - 1].el, kartuUjian) : kartuUjian;
+    }));
 
     tampil(
       kembali(R("/admin"), "Kembali ke daftar"),
@@ -3267,7 +3318,7 @@
       if (!alasan) return;
       try {
         const next = semua.reduce((m, x) => Math.max(m, x.percobaan), 0) + 1;
-        const baru = await q(SP().from("ujian").insert({ tugas_akhir_id: t.id, tahap: u.tahap, percobaan: next }).select("id").single());
+        const baru = await q(SP().from("ujian").insert({ tugas_akhir_id: t.id, tahap: u.tahap, ke: u.ke || 1, percobaan: next }).select("id").single());
         const salin = penguji.filter((p) => p.peran !== slot).map((p) => ({ ujian_id: baru.id, peran: p.peran, orang_id: p.orang_id }));
         if (salin.length) await q(SP().from("penguji").upsert(salin, { onConflict: "ujian_id,peran" }));
         const statusBaru = u.tahap === "proposal" ? "seminar_proposal" : u.tahap === "akhir" ? "seminar_akhir" : null;
