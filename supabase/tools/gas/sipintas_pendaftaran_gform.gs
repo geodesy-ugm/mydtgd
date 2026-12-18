@@ -80,15 +80,28 @@ function bangun_(hdr, r, ts) {
   if (iPb < 0) iPb = iPbLama;
   if (iPb < 0) iPb = idx((x) => /^(dosen )?pembimbing( skripsi| tesis)?$|^pembimbing ?1$|^dosen_?pembimbing/.test(x) && !/akademik|pendamping/.test(x));
   const lab = ambil(idx((x) => /afiliasi|laboratorium|kbk/.test(x)));
+  // tesis (form 18 Des, kolom L-S): Jalur Mahasiswa + Jalur/Status/Nama Jurnal-Konferensi Publikasi 1 & 2 + Judul Artikel Naskah 2
+  const iArtikel2 = idx((x) => /^judul artikel/.test(x) && /\b2$|publikasi ?2$/.test(x));
+  const iArtikel1 = idx((x, i) => /^judul artikel|naskah publikasi/.test(x) && i !== iArtikel2);
+  const pub = {};
+  [1, 2].forEach((ke) => {
+    pub['jalur_publikasi' + ke] = ambil(idx((x) => new RegExp('^jalur publikasi ?' + ke + '\\b').test(x)));
+    pub['status_publikasi' + ke] = ambil(idx((x) => new RegExp('^status publikasi ?' + ke + '\\b').test(x)));
+    pub['nama_publikasi' + ke] = ambil(idx((x) => /^nama (jurnal|konferensi|publikasi|venue)/.test(x) && new RegExp('(^|\\D)' + ke + '$').test(x)));
+  });
   const ket = ambil(idx((x) => /^keterangan/.test(x)));
   return {
     tahap: tahap,
     waktu: ts instanceof Date ? ts.toISOString() : String(ts),
     nim: ambil(idx((x) => /^nim\b/.test(x))),
-    nama: ambil(idx((x) => /^nama\b/.test(x) && !/dosen|pembimbing/.test(x))),
+    nama: ambil(idx((x) => /^nama\b/.test(x) && !/dosen|pembimbing|jurnal|konferensi|publikasi|venue/.test(x))),
     email: ambil(iEmail),
     judul: prop === 'otomatis' ? (ambil(iJudulTahap) || ambil(iJudulUmum)) : ambil(idx((x) => /^judul/.test(x))),
-    judul_artikel: tahap === 'akhir' ? ambil(idx((x) => /^judul artikel|naskah publikasi/.test(x))) : '',
+    judul_artikel: tahap === 'akhir' ? ambil(iArtikel1) : '',
+    judul_artikel2: tahap === 'akhir' ? ambil(iArtikel2) : '',
+    jalur_mahasiswa: ambil(idx((x) => /^jalur mahasiswa|^jalur program|^program( studi| magister)?$/.test(x))),
+    jalur_publikasi1: pub.jalur_publikasi1, status_publikasi1: pub.status_publikasi1, nama_publikasi1: pub.nama_publikasi1,
+    jalur_publikasi2: pub.jalur_publikasi2, status_publikasi2: pub.status_publikasi2, nama_publikasi2: pub.nama_publikasi2,
     judul_en: ambil(idx((x) => /^title\b/.test(x))),
     pembimbing: ambil(iPb) || ambil(iPbLama),
     pembimbing2: ambil(idx((x) => /pendamping/.test(x))),

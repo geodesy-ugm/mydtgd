@@ -101,7 +101,7 @@ with sync_playwright() as pw:
     cek(r == f"{ta_sebelum}|seminar_akhir|Judul Tesis Kenya (uji)|Judul Artikel Kenya (uji)",
         "tesis yang SAMA → seminar_akhir, judul tesis, judul artikel ke data publikasi")
     hasil = sql(f"select hasil from sipintas.pendaftaran where kunci_nim='{NIM_LAMA}'")
-    cek("belum tercatat selesai" not in hasil and "judul artikel" in hasil, "hasil proses tanpa peringatan palsu: " + hasil)
+    cek("belum tercatat selesai" not in hasil and ("judul artikel" in hasil or "data publikasi 1 dicatat" in hasil), "hasil proses tanpa peringatan palsu: " + hasil)
     shot(a, "t02_proses_tesis")
 
     # --- 4. template CSV sederhana (tanpa waktu & Daftar Seminar) di tab proposal

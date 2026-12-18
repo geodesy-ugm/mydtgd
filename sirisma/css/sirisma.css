@@ -77,6 +77,8 @@ main { flex: 1; padding: 28px 0 40px; outline: none; }
 /* ---------- Komponen ---------- */
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-sm); padding: 20px; }
 .card + .card { margin-top: 16px; }
+/* Di dalam grid/daftar, jarak diatur oleh gap; margin ini membuat kartu kedua dst. turun dan tidak sejajar. */
+:is(.grid, .konf-grid, .chart-grid, .tw-grid, .prodi-grid, .periode-grid, .usul-list, .stats, .hasil, .form-grid) > .card + .card { margin-top: 0; }
 .card h2 { font-size: 18px; font-weight: 700; margin-bottom: 12px; }
 .card h3 { font-size: 15px; font-weight: 700; }
 .grid { display: grid; gap: 16px; }

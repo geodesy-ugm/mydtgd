@@ -1,10 +1,11 @@
-"""Uji UI 18 Des — TESIS Magister by Research (MBR): admin mengubah Program menjadi MBR, Naskah Publikasi 1 & 2
+"""Uji UI 18 Des — TESIS Magister by Research (MBR): admin mengubah Program menjadi MBR (jalur jurnal = 1 naskah,
+lalu jalur 2 prosiding konferensi = Naskah Publikasi 1 & 2)
 (kartu data publikasi + kartu ujian masing-masing, jadwal & tim boleh diubah terpisah), form dosen untuk naskah 2,
 Previu Nilai Tesis empat komponen (naskah 1 & 2 masing-masing bobot 0,5 = rata-rata x 1), catatan skala, BA,
 daftar admin & rekap (lencana MBR, nilai naskah 1 | 2, CSV), lalu kembali ke Reguler.
 Prasyarat: DB uji (migrasi s.d. 20261218000100), emulator :8787.
 Data: bagian persiapan 19_uji_tutup_otomatis_tesis.sql (Ketua TAD, Anggota HST, Pembimbing RAN; tanpa nilai)."""
-import os, subprocess, csv, io
+import os, subprocess, csv, io, re
 _dir = os.path.dirname(os.path.abspath(__file__))
 exec(open(os.path.join(_dir, "uji_ui.py")).read().split("with sync_playwright() as pw:")[0])
 PSQL = ["psql", "-h", "/tmp", "-p", "54329", "-U", "postgres", "-d", "t"]
@@ -44,16 +45,27 @@ with sync_playwright() as pw:
     cek(a.locator("h2", has_text="Naskah Publikasi 2").count() == 0 and a.locator("h2:text-is('Naskah Publikasi')").count() == 1
         and a.locator("h2:text-is('Data publikasi')").count() == 1, "Reguler: satu kartu Naskah Publikasi + Data publikasi (tanpa nomor)")
     cek(a.locator(".notice", has_text="Jadwal dan tim penguji mengikuti seminar tesis").count() == 1, "Reguler: jadwal naskah publikasi tetap mengikuti seminar tesis (hanya baca)")
+    jalur = a.locator("label:has-text('Jalur publikasi MBR') + select")
+    cek(jalur.count() == 1 and not jalur.is_visible(), "Reguler: field Jalur publikasi MBR tersembunyi")
 
-    # ---------- 2. ubah ke MBR
+    # ---------- 2a. ubah ke MBR jalur jurnal internasional: tetap satu naskah
     prog.select_option("mbr")
+    cek(jalur.is_visible() and jalur.input_value() == "1", "MBR: field Jalur publikasi MBR tampil (bawaan 1 jurnal internasional)")
     a.click("button:has-text('Simpan data tesis')")
-    a.wait_for_selector("dialog >> text=Ubah program")
+    a.wait_for_selector("dialog >> text=jalur 1 jurnal internasional bereputasi")
+    a.click("dialog >> button:text-is('Ubah')"); print("   toast:", toast_text(a)); a.wait_for_timeout(1200); wait_ready(a)
+    cek(sql(f"select program || '|' || jumlah_naskah from sipintas.tugas_akhir where id='{TA}'") == "mbr|1" and not pub(2)
+        and a.locator("h2", has_text="Naskah Publikasi 2").count() == 0, "MBR jalur jurnal: satu naskah publikasi (tanpa Naskah Publikasi 2)")
+
+    # ---------- 2b. jalur 2 prosiding konferensi internasional: dua naskah
+    a.locator("label:has-text('Jalur publikasi MBR') + select").select_option("2")
+    a.click("button:has-text('Simpan data tesis')")
+    a.wait_for_selector("dialog >> text=2 prosiding konferensi internasional bereputasi")
     dlg = a.inner_text("dialog")
-    cek("rata-rata Naskah Publikasi 1 & 2" in dlg and "/ 8" in dlg, "dialog konfirmasi menjelaskan rumus MBR")
-    a.click("dialog >> button:has-text('Ubah program')"); print("   toast:", toast_text(a))
+    cek("rata-rata Naskah Publikasi 1 & 2" in dlg and "/ 8" in dlg, "dialog konfirmasi menjelaskan rumus MBR jalur prosiding")
+    a.click("dialog >> button:text-is('Ubah')"); print("   toast:", toast_text(a))
     a.wait_for_selector("h2:text-is('Naskah Publikasi 2')", timeout=10000)
-    cek(sql(f"select program from sipintas.tugas_akhir where id='{TA}'") == "mbr", "DB: program = mbr")
+    cek(sql(f"select program || '|' || jumlah_naskah from sipintas.tugas_akhir where id='{TA}'") == "mbr|2", "DB: program = mbr, 2 naskah")
     P1, P2 = pub(1), pub(2)
     cek(bool(P2) and sql(f"select count(*) from sipintas.penguji where ujian_id='{P2}'") == "3"
         and sql(f"select tanggal = (select tanggal from sipintas.ujian where id='{SEM}') from sipintas.ujian where id='{P2}'") == "t",
@@ -92,14 +104,15 @@ with sync_playwright() as pw:
     a.goto(BASE + "#/tesis/admin"); wait_ready(a); a.wait_for_selector("table.data tbody tr"); a.wait_for_timeout(500)
     a.fill("input[type=search]", "Uji Tutup Tesis 1"); a.wait_for_timeout(300)
     row = a.locator("table.data tbody tr").first.inner_text()
-    cek("MBR" in row and "Naskah 1" in row and "Naskah 2" in row, "daftar admin: lencana MBR, kolom publikasi Naskah 1 & 2")
+    cek("MBR · 2 prosiding" in row and "Naskah 1" in row and "Naskah 2" in row, "daftar admin: lencana MBR · 2 prosiding, kolom publikasi Naskah 1 & 2")
     shot(a, "mbr02_admin_daftar")
 
     # ---------- 5. dosen: form naskah 2 & previu seminar tesis empat komponen
     pb = page_as(br, email("RAN"), "Ruli Andaru")
     pb.goto(BASE + "#/tesis"); wait_ready(pb)
     tab = pb.locator(".tabs button, [role=tab]", has_text="Naskah Publikasi")
-    cek(tab.count() == 1 and "2" in tab.inner_text(), "beranda Pembimbing: tab Naskah Publikasi berisi 2 kartu")
+    n_tab = int((re.findall(r"\d+", tab.inner_text()) or ["0"])[-1]) if tab.count() == 1 else 0
+    cek(n_tab >= 2, f"beranda Pembimbing: tab Naskah Publikasi memuat kartu naskah 1 & 2 ({n_tab} kartu)")
     tab.click(); pb.wait_for_timeout(300)
     meta = " ".join(pb.locator(".meta").all_inner_texts())
     cek("Tahap: Naskah Publikasi 1" in meta and "Tahap: Naskah Publikasi 2" in meta, "kartu beranda: Naskah Publikasi 1 & 2")
@@ -168,7 +181,7 @@ with sync_playwright() as pw:
     # ---------- 8. kembali ke Reguler ditolak karena naskah 2 sudah dinilai
     a.goto(BASE + ADMIN); wait_ready(a)
     a.locator("label:has-text('Program') + select").select_option("reguler")
-    a.click("button:has-text('Simpan data tesis')"); a.click("dialog >> button:has-text('Ubah program')")
+    a.click("button:has-text('Simpan data tesis')"); a.click("dialog >> button:text-is('Ubah')")
     t = toast_text(a); print("   toast:", t)
     cek(sql(f"select program from sipintas.tugas_akhir where id='{TA}'") == "mbr", "MBR -> Reguler ditolak bila naskah 2 sudah dinilai")
     br.close()

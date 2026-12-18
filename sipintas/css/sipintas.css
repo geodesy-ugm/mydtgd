@@ -682,3 +682,11 @@ td .hint { margin-top: 2px; }
 .tabs .tabs-lain-menu .tabs-lain-item:hover, .tabs .tabs-lain-menu .tabs-lain-item:focus-visible { background: var(--blue-50, #eef4ff); color: var(--blue-600); outline: none; }
 .tabs .tabs-lain-menu .tabs-lain-item.active { color: var(--blue-600); background: var(--blue-50, #eef4ff); border-bottom-color: transparent; }
 
+
+/* Grup naskah publikasi (tesis MBR jalur prosiding, disertasi): Data publikasi + kartu ujian naskah.
+   ".card + .card" tidak berlaku melewati pembungkus grup -> beri jarak antar-grup dan antar-kartu di dalam grup. */
+.card + .pub-group, .pub-group + .card, .pub-group + .pub-group { margin-top: 28px; }
+.pub-group > .card + .card { margin-top: 12px; }
+.pub-group { position: relative; padding-left: 14px; }
+.pub-group::before { content: ""; position: absolute; left: 0; top: 4px; bottom: 4px; width: 3px; border-radius: 3px; background: var(--blue-100, var(--line)); }
+.notice.isi-otomatis { margin-bottom: 12px; }

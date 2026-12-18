@@ -131,6 +131,11 @@ with sync_playwright() as pw:
         cek(p.locator(".kelas-det").count() == 2, "pratinjau dosen: Pendaftar hanya 2 kelas yang diampu (Terestris I A & B)")
         go(p, "#/monitor")
         cek(p.locator("article.card").count() == 2, "pratinjau dosen: Monitor hanya kelas yang diampu")
+        with p.expect_download() as dl:
+            p.get_by_role("button", name="Unduh CSV Data Asisten").click()
+        isi = open(dl.value.path(), encoding="utf-8-sig").read().splitlines()
+        cek(isi[0] == '"NIM","Nama","Kode MK","Mata kuliah","Jenis","Kelas","Jumlah logbook","Target pertemuan","Status rekap logbook"'
+            and all("Praktikum Survei Terestris I" in r for r in isi[1:]) and len(isi) > 1, f"CSV Data Asisten (pratinjau dosen): hanya kelas yang diampu, {len(isi) - 1} baris")
         p.locator("#btnModeKembali").click(); ready(p)
         cek(p.locator(".hero h1").inner_text() == "Selamat datang, Calvin", "sapaan seragam: 'Selamat datang, Calvin'")
         # pratinjau mahasiswa/asisten
@@ -249,6 +254,13 @@ with sync_playwright() as pw:
         # ------------------------------------------------ dosen: catatan & reviu
         p = page_as(browser, "abd_basith@ugm.ac.id", "Abdul Basith")
         p.goto(BASE + "#/monitor"); ready(p)
+        with p.expect_download() as dl:
+            p.get_by_role("button", name="Unduh CSV Data Asisten").click()
+        isi = open(dl.value.path(), encoding="utf-8-sig").read().splitlines()
+        exp = db("select count(*) from sistemasisten.pendaftaran d join sistemasisten.kelas k on k.id = d.kelas_id join sistemasisten.periode p on p.id = k.periode_id and p.aktif "
+                 "join sistemasisten.kelas_dosen kd on kd.kelas_id = k.id join core.dosen x on x.orang_id = kd.orang_id and x.kode_dosen = 'ABS' where d.status = 'diterima'")[0][0]
+        cek(dl.value.suggested_filename.startswith("Data_Asisten_") and len(isi) - 1 == exp, f"dosen: CSV Data Asisten {len(isi) - 1} baris = asisten kelasnya ({exp})")
+        cek(any(('"Mahasiswa Tiga"' in r) and ('Belum lengkap (' in r or 'Belum mengisi (' in r or 'Lengkap (' in r) for r in isi[1:]), "CSV: status rekap logbook terisi")
         row = p.locator(".asisten-row", has_text="Mahasiswa Tiga")
         row.get_by_role("button", name="Logbook").click()
         p.wait_for_selector("#dialogBesar table.data")
@@ -405,6 +417,11 @@ with sync_playwright() as pw:
         with p.expect_download() as dl:
             p.locator("#eks-tabel button", has_text="CSV").click()
         cek(dl.value.suggested_filename.startswith("Kedisiplinan_logbook_"), "unduh CSV daftar asisten")
+        with p.expect_download() as dl:
+            p.get_by_role("button", name="Unduh CSV Data Asisten").click()
+        isi = open(dl.value.path(), encoding="utf-8-sig").read().splitlines()
+        cek(len(isi) - 1 == n_asisten and any('"Tutor Fleksibel"' in r and "Lengkap (18/14)" in r for r in isi) and any('"Asisten Rajin"' in r and "Belum lengkap (12/14)" in r for r in isi)
+            and any('"Asisten Belum Mengisi"' in r and "Belum mengisi (0/14)" in r for r in isi), f"dashboard eksekutif: CSV Data Asisten {len(isi) - 1} baris + status")
         with p.expect_download() as dl:
             p.locator("#eks-disiplin .eks-card", has_text="Log per minggu perkuliahan").get_by_role("button", name="PNG").click()
         cek(dl.value.suggested_filename.endswith(".png"), "unduh PNG grafik log per minggu")

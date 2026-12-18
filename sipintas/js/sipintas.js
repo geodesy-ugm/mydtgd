@@ -196,8 +196,9 @@
       previu: "akhir", urutPreviu: ["proposal", "publikasi", "akhir"], adminKontak: "afiat@ugm.ac.id",
       // Previu satu tahap (3 Des): Previu Nilai Proposal Tesis & Previu Nilai Naskah Publikasi Tesis
       previuTahap: { proposal: ["proposal"], publikasi: ["publikasi"] },
-      // Magister by Research (18 Des): kolom tugas_akhir.program = "mbr" -> Naskah Publikasi 1 & 2 (rubrik sama);
-      // NA = (2 x Proposal + 5 x Seminar Tesis + 1 x rata-rata naskah 1 & 2) / 8. Reguler tetap satu naskah.
+      // Magister by Research (18 Des): tugas_akhir.program = "mbr"; jalur publikasi MBR = 1 jurnal internasional bereputasi
+      // (1 naskah, seperti Reguler) ATAU 2 prosiding konferensi internasional bereputasi (jumlah_naskah = 2 -> Naskah Publikasi 1 & 2,
+      // rubrik sama; NA = (2 x Proposal + 5 x Seminar Tesis + 1 x rata-rata naskah 1 & 2) / 8).
       programMBR: true,
       previuPeran: { ketua: "Ketua", penguji1: "Anggota", penguji2: "Pembimbing" },
     },
@@ -317,11 +318,13 @@
     if (!cache.pub[jenisTa]) {
       const [jp, sk] = await Promise.all([
         q(SP().from("jenis_publikasi").select("kode,label,urutan").order("urutan")),
-        q(SP().from("skor_tempat_publikasi").select("jenis_publikasi,status_publikasi,skor").eq("jenis_ta", jenisTa)),
+        q(SP().from("skor_tempat_publikasi").select("jenis_publikasi,status_publikasi,skor,isi_otomatis").eq("jenis_ta", jenisTa)),
       ]);
       const dipakai = new Set(sk.map((s) => s.jenis_publikasi));
       cache.pub[jenisTa] = { jenis: jp.filter((j) => dipakai.has(j.kode)),
-        skor: Object.fromEntries(sk.map((s) => [s.jenis_publikasi + "|" + s.status_publikasi, Number(s.skor)])) };
+        skor: Object.fromEntries(sk.map((s) => [s.jenis_publikasi + "|" + s.status_publikasi, Number(s.skor)])),
+        // nilai yang diisikan otomatis ke butir lain (tesis: jurnal internasional / Sinta 1-2 diterima = 85, boleh diubah penguji)
+        otomatis: Object.fromEntries(sk.filter((s) => s.isi_otomatis != null).map((s) => [s.jenis_publikasi + "|" + s.status_publikasi, Number(s.isi_otomatis)])) };
     }
     return cache.pub[jenisTa];
   }
@@ -351,12 +354,16 @@
   const hasilList = (tahap) => ((OPSI[JENIS] || {})[tahap]) || HASIL[tahap] || [];
   const labelHasil = (tahap, kode) => kode ? ((hasilList(tahap).find(([v]) => v === kode) || [, kode])[1]) : "";
   const labelTahap = (r) => (TAHAP[r.tahap] || r.label_tahap || r.tahap) + (JENIS === "disertasi" && r.tahap === "publikasi" ? ` ke-${r.ke || 1}`
-    : J.programMBR && r.tahap === "publikasi" && (r.program === "mbr" || (r.ke || 1) > 1) ? ` ${r.ke || 1}` : "");
+    : J.programMBR && r.tahap === "publikasi" && (duaNaskah(r) || (r.ke || 1) > 1) ? ` ${r.ke || 1}` : "");
   /** Label komponen pada rumus nilai akhir: tesis MBR memakai rata-rata Naskah Publikasi 1 & 2. */
   const labelBobot = (tp, mbr) => (tp === "publikasi" && mbr ? `rata-rata ${TAHAP.publikasi} 1 & 2` : TAHAP[tp]);
   const LABEL_PROGRAM = { reguler: "Reguler", mbr: "Magister by Research (MBR)" };
+  const LABEL_JALUR_MBR = { 1: "1 jurnal internasional bereputasi", 2: "2 prosiding konferensi internasional bereputasi" };
+  /** Tesis dengan dua naskah publikasi (MBR jalur prosiding). MBR jalur jurnal & Reguler: satu naskah. */
+  function duaNaskah(r) { return !!J.programMBR && !!r && Number(r.jumlah_naskah) === 2; }
   const lencanaMBR = (r) => (J.programMBR && r && r.program === "mbr"
-    ? h("span", { class: "badge info", title: `${LABEL_PROGRAM.mbr}: dua ${TAHAP.publikasi.toLowerCase()}`, text: "MBR" }) : null);
+    ? h("span", { class: "badge info", title: `${LABEL_PROGRAM.mbr}: ${LABEL_JALUR_MBR[duaNaskah(r) ? 2 : 1]}`,
+        text: duaNaskah(r) ? "MBR · 2 prosiding" : "MBR · jurnal" }) : null);
   const adaBA = (tahap) => !J.ba || J.ba.includes(tahap);
 
   /** Penguji/promotor eksternal (tamu) — hanya terbaca admin SIPINTAS (RLS core.tamu). */
@@ -820,7 +827,7 @@
   const TAHAP_ENDORSE = { skripsi: "akhir", tesis: "publikasi" };
   const PUB_KE_SIRISMA = {   // sipintas.publikasi (tesis) → saran tipe/indeksasi/status SIRISMA
     jenis: { konferensi_nasional: ["prosiding", "pros_nas"], konferensi_internasional: ["prosiding", "pros_int"], jurnal_nasional: ["jurnal", "non_sinta"],
-      jurnal_sinta_3_4: ["jurnal", "sinta3"], jurnal_sinta_1_2: ["jurnal", "sinta2"], jurnal_terakreditasi: ["jurnal", ""], jurnal_internasional: ["jurnal", ""] },
+      jurnal_sinta_5_6: ["jurnal", "sinta5"], jurnal_sinta_3_4: ["jurnal", "sinta3"], jurnal_sinta_1_2: ["jurnal", "sinta2"], jurnal_terakreditasi: ["jurnal", ""], jurnal_internasional: ["jurnal", ""] },
     status: { submitted: "submitted", diterima: "accepted", dipublikasikan: "accepted", dipresentasikan: "presented" },
   };
   let ENDORSE = {};
@@ -942,8 +949,9 @@
     const fLink = h("input", { class: "input", type: "url", value: p.link_naskah || "", readOnly: !bisaUbah, placeholder: "https://drive.google.com/…" });
     const fBukti = h("input", { class: "input", type: "url", value: p.link_bukti || "", readOnly: !bisaUbah, placeholder: "DOI / LoA (opsional)" });
     const saran = () => ref.skor[fJenis.value + "|" + fStatus.value] ?? null;
+    const otomatis = () => (ref.otomatis || {})[fJenis.value + "|" + fStatus.value] ?? null;
     const labelJenis = () => (ref.jenis.find((j) => j.kode === fJenis.value) || {}).label || "";
-    [fJenis, fStatus].forEach((f) => f.addEventListener("change", () => onUbah && onUbah(saran())));
+    [fJenis, fStatus].forEach((f) => f.addEventListener("change", () => onUbah && onUbah(saran(), otomatis())));
     const jejakPub = () => JSON.stringify([fJudul.value.trim(), fJenis.value, fStatus.value, fVenue.value.trim(), fLink.value.trim(), fBukti.value.trim()]);
     let tersimpan = jejakPub();
     // otomatis = simpan diam-diam bersama draf nilai: tautan yang belum lengkap dilewati tanpa pesan galat
@@ -974,7 +982,7 @@
         h("div", { class: "field span-all" }, h("label", { text: "Nama jurnal / konferensi" }), fVenue),
         h("div", { class: "field" }, h("label", { text: "Tautan naskah publikasi" }), fLink),
         h("div", { class: "field" }, h("label", { text: "Bukti (DOI / LoA)" }), fBukti)));
-    return { el, saran, simpan, labelJenis, status: () => STATUS_PUB[fStatus.value] || "", venue: () => fVenue.value.trim(),
+    return { el, saran, otomatis, simpan, labelJenis, status: () => STATUS_PUB[fStatus.value] || "", venue: () => fVenue.value.trim(),
       judul: () => fJudul.value.trim(), ada: !!rows[0], berubah: () => jejakPub() !== tersimpan };
   }
 
@@ -1051,15 +1059,35 @@
     // --- data publikasi (tahap publikasi tesis) + saran butir nilai tempat publikasi
     let pub = null;
     const butirSaran = rb.butir.find((b) => b.saran === "tempat_publikasi");
-    function terapkanSaran(nilai) {
+    // isi otomatis butir lain (tesis: publikasi diterima di jurnal internasional bereputasi / Sinta 1-2 -> 85 = A);
+    // hanya bila penguji belum mengisi sendiri; nilai tetap boleh diubah. Berganti jenis/status -> isian otomatis ditarik.
+    const infoOtomatis = h("div", { class: "notice info isi-otomatis", hidden: true });
+    function terapkanOtomatis(isi) {
+      if (!butirSaran || terkunci) return;
+      const lain = Object.entries(inputs).filter(([no]) => Number(no) !== Number(butirSaran.no)).map(([, inp]) => inp);
+      const otom = (inp) => inp.dataset.otomatis === "1" && inp.dataset.manual !== "1";
+      const kosong = lain.every((inp) => inp.value === "" || otom(inp));
+      if (isi !== null && kosong) {
+        lain.forEach((inp) => { inp.value = isi; inp.dataset.otomatis = "1"; });
+        infoOtomatis.textContent = `${pub ? pub.labelJenis() : "Publikasi"} berstatus ${pub ? pub.status().toLowerCase() : "diterima"}: `
+          + `butir penilaian terisi otomatis ${isi} (nilai A) sesuai ketentuan publikasi diterima di jurnal internasional bereputasi / Sinta 1–2. Nilai tetap boleh diubah.`;
+        infoOtomatis.hidden = false;
+      } else {
+        if (isi === null) lain.filter(otom).forEach((inp) => { inp.value = ""; delete inp.dataset.otomatis; });
+        infoOtomatis.hidden = !(isi !== null && lain.some((inp) => inp.dataset.otomatis === "1"));
+      }
+      hitung();
+    }
+    function terapkanSaran(nilai, isi = null) {
       if (!butirSaran) return;
       const inp = inputs[butirSaran.no], hint = hintSaran[butirSaran.no];
       hint.textContent = nilai === null ? "Tidak ada saran untuk jenis/status ini — isi sesuai pertimbangan Anda."
         : `Saran dari tabel tempat publikasi: ${nilai} (boleh diubah).`;
       if (!terkunci && nilai !== null && (inp.value === "" || inp.dataset.manual !== "1")) { inp.value = nilai; hitung(); }
+      terapkanOtomatis(isi);
     }
     if (kartu.tahap === "publikasi") {
-      pub = await kartuPublikasi(kartu.tugas_akhir_id, !terkunci, terapkanSaran, kartu.ke || 1, kartu.program === "mbr");
+      pub = await kartuPublikasi(kartu.tugas_akhir_id, !terkunci, terapkanSaran, kartu.ke || 1, duaNaskah(kartu));
       if (inputs[butirSaran && butirSaran.no] && inputs[butirSaran.no].value !== "") inputs[butirSaran.no].dataset.manual = "1";
     }
 
@@ -1108,7 +1136,7 @@
         })),
         h("p", { class: "muted small", style: { margin: "6px 0 0" }, text: `Huruf di samping nilai Anda hanya gambaran. Huruf resmi dihitung dari Nilai Akhir ${J.nama} (gabungan nilai seluruh penguji, ${(() => {
           const bt = J.bobotTahap || { proposal: 1, akhir: 3 };
-          const d = (J.urutPreviu || J.tahap).filter((t) => bt[t] != null).map((t) => `${labelBobot(t, kartu.program === "mbr")} ×${bt[t]}`);
+          const d = (J.urutPreviu || J.tahap).filter((t) => bt[t] != null).map((t) => `${labelBobot(t, duaNaskah(kartu))} ×${bt[t]}`);
           return d.length > 1 ? d.slice(0, -1).join(", ") + " dan " + d[d.length - 1] : d.join("");
         })()}).` }));
       hitung();
@@ -1257,7 +1285,7 @@
     const urutPreviu = J.previu && kartu.tahap === J.previu ? (J.urutPreviu || J.tahap)
       : J.previuTahap && J.previuTahap[kartu.tahap] ? J.previuTahap[kartu.tahap] : null;
     const previuTunggal = !!urutPreviu && urutPreviu.length === 1;      // previu satu tahap (proposal skripsi/tesis, naskah publikasi tesis)
-    const mbrKartu = kartu.program === "mbr";
+    const mbrKartu = duaNaskah(kartu);
     const judulPreviu = previuTunggal
       ? `${(TAHAP[urutPreviu[0]] + (urutPreviu[0] === "publikasi" && mbrKartu ? " " + (kartu.ke || 1) : "")).replace(/^Seminar /, "")} ${J.nama}` : J.nama;
     const previu = urutPreviu ? panelPreviu() : null;
@@ -1289,7 +1317,7 @@
         let sementara = false;
         const naTahap = {};
         // tesis MBR: Naskah Publikasi 1 & 2 jadi dua kolom, masing-masing setengah bobot publikasi (= rata-rata x 1)
-        const mbr = data.program === "mbr" || mbrKartu;
+        const mbr = duaNaskah(data) || mbrKartu;
         const urut = urutPreviu.flatMap((tp) => tp === "publikasi" && mbr && !previuTunggal ? [1, 2].map((ke) => ({ tp, ke, bagi: 2 }))
           : [{ tp, ke: tp === "publikasi" && previuTunggal ? (kartu.ke || 1) : 1, bagi: 1 }]);
         const kunci = (it) => `${it.tp}|${it.ke}`;
@@ -1340,7 +1368,7 @@
               kolom.map((k) => [...k.sel.map(td), previuTunggal ? null : h("td", { class: "num na", text: f2(naTahap[k.key] === null ? null : bulat2(naTahap[k.key])) })]),
               h("td", { class: "num akhir", text: f2(na) }), h("td", { class: "num akhir huruf", text: huruf || "—" }))))),
           h("p", { class: "muted small", style: { marginTop: "8px" } },
-            previuTunggal ? `Nilai ${judulPreviu} = ${J.rumus}. ` : `NA tahap = ${J.rumus}; Nilai Akhir = (${urut.map((it) => `${angkaID(wIt(it))} × NA ${namaIt(it)}`).join(" + ")}) / ${angkaID(totalBobot)}${mbr ? ` (Magister by Research: ${TAHAP.publikasi} 1 & 2 dirata-rata)` : ""}. `,
+            previuTunggal ? `Nilai ${judulPreviu} = ${J.rumus}. ` : `NA tahap = ${J.rumus}; Nilai Akhir = (${urut.map((it) => `${angkaID(wIt(it))} × NA ${namaIt(it)}`).join(" + ")}) / ${angkaID(totalBobot)}${mbr ? ` (Magister by Research jalur prosiding: ${TAHAP.publikasi} 1 & 2 dirata-rata)` : ""}. `,
             `Huruf ${J.kecil}: ${ref.skala.filter((x) => Number(x.batas_bawah) > 0).map((x) => `${x.huruf} ≥ ${Number(x.batas_bawah)}`).join(", ")}, selain itu E. `,
             sementara ? h("b", { text: musAktif ? "Belum terkunci — nilai masih dapat diubah sampai disepakati. " : "Masih sementara — ada nilai draf/isian yang belum dikirim. " }) : "Semua nilai sudah final. ",
             previuTunggal ? `Huruf ini hanya gambaran; huruf resmi dari Nilai Akhir ${J.nama} (${(J.urutPreviu || J.tahap).map((tp) => `${labelBobot(tp, mbr)} ×${wt(tp)}`).join(", ")}). ` : "",
@@ -1380,13 +1408,13 @@
           h("dd", null, kartu.link_naskah ? h("a", { href: kartu.link_naskah, target: "_blank", rel: "noopener noreferrer", text: "Buka di Google Drive ↗" }) : "—"),
           h("dt", { text: "Skala" }), h("dd", { text: "Setiap butir diisi 0 (minimum) hingga 100 (maksimum). " + teksRumus(rb) }))),
       pub ? pub.el : null,
-      h("div", { style: { marginTop: "16px" } }, status, skalaEl, blok),
+      h("div", { style: { marginTop: "16px" } }, status, skalaEl, infoOtomatis, blok),
       kartuCatatan,
       previu ? previu.el : null,
       h("div", { class: "scorebar" },
         h("span", { class: "total" }, "Nilai " + LP + ":", totalEl, hurufEl),
         h("div", { class: "actions" }, terkunci ? null : infoSimpan, btnDoc, terkunci || !drafManual ? null : btnDraf, terkunci ? null : btnKirim)));
-    if (pub) terapkanSaran(pub.saran());
+    if (pub) terapkanSaran(pub.saran(), pub.otomatis());
     hitung();
     if (!terkunci) {
       jejakTersimpan = jejak(isianSekarang());                      // isian yang baru dimuat = sudah tersimpan
@@ -1687,7 +1715,7 @@
       kepala(`Berita Acara · ${labelTahap(kartu)}`, kartu.nama, `${kartu.nim} · ${tgl(ujian.tanggal)}`,
         !bisaUbah ? h("span", { class: "badge dim", text: ujian.dikunci ? "Ujian dikunci" : "Hanya baca" }) : null),
       wadahInfo,
-      kartu.tahap === "publikasi" ? h("div", { class: "notice info", text: kartu.program === "mbr"
+      kartu.tahap === "publikasi" ? h("div", { class: "notice info", text: duaNaskah(kartu)
         ? `Magister by Research: ${labelTahap(kartu)} dari dua naskah. Jadwal dan tim penguji dibuat mengikuti seminar tesis; admin dapat mengubahnya terpisah.`
         : "Jadwal dan tim penguji naskah publikasi mengikuti seminar tesis." }) : null,
       bisaUbah && J.tutupOtomatis && adaHasil ? h("div", { class: "notice info", text: "Isi hasil berita acara setelah musyawarah. Bila semua nilai sudah masuk dan hasil BA terisi, ujian otomatis Selesai & dikunci 24 jam setelah nilai terakhir masuk (kecuali admin menutupnya lebih dulu); setelah itu BA tidak bisa diubah." }) : null,
@@ -1939,7 +1967,7 @@
         h("td", { class: "small", title: r.pembimbing || "", text: r.pembimbing_pendek || "—" }),
         saya ? h("td", { class: "small", text: labelPeranSaya(r) }) : null,
         h("td", { class: "nowrap", text: tgl(r.akhir_tanggal) }), h("td", null, badgeStatusTA(r.status)),
-        J.tahap.map((t) => t === "publikasi" && r.program === "mbr"
+        J.tahap.map((t) => t === "publikasi" && duaNaskah(r)
           ? h("td", { class: "num", title: `Naskah Publikasi 1: ${f2(r.nilai_publikasi1)} · Naskah Publikasi 2: ${f2(r.nilai_publikasi2)} (dirata-rata)` },
             h("div", { text: f2(r[NILAI_TAHAP[t]]) }), h("div", { class: "muted small nowrap", text: `${f2(r.nilai_publikasi1)} | ${f2(r.nilai_publikasi2)}` }))
           : h("td", { class: "num", text: f2(r[NILAI_TAHAP[t]]) })),
@@ -1950,13 +1978,13 @@
     function csv() {
       const rows = saring();
       const mbrKol = !!J.programMBR;      // tesis: kolom program + nilai naskah publikasi 1 & 2
-      const head = ["NIM", "Nama", "Pembimbing", "Status", ...(mbrKol ? ["Program"] : []), "Tgl Seminar Proposal", "Tgl Sidang (" + TAHAP.akhir + ")",
+      const head = ["NIM", "Nama", "Pembimbing", "Status", ...(mbrKol ? ["Program", "Jumlah naskah publikasi"] : []), "Tgl Seminar Proposal", "Tgl Sidang (" + TAHAP.akhir + ")",
         ...J.tahap.map((t) => `Nilai ${TAHAP[t]}`), ...(mbrKol ? [`Nilai ${TAHAP.publikasi} 1`, `Nilai ${TAHAP.publikasi} 2`] : []), "Nilai Akhir", "Huruf", "Judul"];
       const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
       const n = (v) => v === null || v === undefined ? "" : Number(v).toFixed(2);
       const lines = [head.map(esc).join(",")].concat(rows.map((r) => [r.nim, r.nama, r.pembimbing, STATUS_TA[r.status],
-        ...(mbrKol ? [r.program === "mbr" ? "MBR" : "Reguler"] : []), r.proposal_tanggal, r.akhir_tanggal,
-        ...J.tahap.map((t) => n(r[NILAI_TAHAP[t]])), ...(mbrKol ? [n(r.nilai_publikasi1), r.program === "mbr" ? n(r.nilai_publikasi2) : ""] : []),
+        ...(mbrKol ? [r.program === "mbr" ? "MBR" : "Reguler", r.jumlah_naskah || 1] : []), r.proposal_tanggal, r.akhir_tanggal,
+        ...J.tahap.map((t) => n(r[NILAI_TAHAP[t]])), ...(mbrKol ? [n(r.nilai_publikasi1), duaNaskah(r) ? n(r.nilai_publikasi2) : ""] : []),
         r.nilai_ta ?? "", r.huruf ?? "", r.judul_akhir || r.judul_proposal].map(esc).join(",")));
       const blob = new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
       const a = h("a", { href: URL.createObjectURL(blob), download: `Rekap Nilai ${J.nama} ${tglLokal()}.csv` });
@@ -1978,7 +2006,7 @@
         h("button", { class: "btn btn-outline", type: "button", text: "Unduh CSV", on: { click: csv } })),
       JENIS === "tesis" ? h("p", { class: "muted small", style: { marginBottom: "12px" },
         text: "Nilai akhir tesis = (2 × Proposal + 5 × Seminar Tesis + 1 × Naskah Publikasi) / 8; muncul bila semua komponen final. "
-          + "Magister by Research (MBR): Naskah Publikasi = rata-rata Naskah Publikasi 1 & 2 (keduanya harus final)." }) : null,
+          + "Magister by Research (MBR): jalur 1 jurnal internasional bereputasi = satu naskah; jalur 2 prosiding konferensi internasional bereputasi = rata-rata Naskah Publikasi 1 & 2 (keduanya harus final)." }) : null,
       h("div", { class: "stats" },
         h("div", { class: "stat" }, h("b", { text: data.length }), h("span", { text: "Mahasiswa" })),
         h("div", { class: "stat" }, h("b", { text: data.filter((r) => r.nilai_ta !== null).length }), h("span", { text: "Nilai akhir lengkap" })),
@@ -2007,10 +2035,10 @@
       nilai.sort((a, b) => J.tahap.indexOf(a.tahap) - J.tahap.indexOf(b.tahap) || (a.ke || 1) - (b.ke || 1) || a.percobaan - b.percobaan);
       dlg.replaceChildren(
         h("div", { class: "dlg-body" },
-          h("h2", { text: r.nama }), h("p", { class: "muted", text: `${r.nim} · ${r.pembimbing || ""}${J.programMBR && r.program === "mbr" ? " · " + LABEL_PROGRAM.mbr : ""}` }),
+          h("h2", { text: r.nama }), h("p", { class: "muted", text: `${r.nim} · ${r.pembimbing || ""}${J.programMBR && r.program === "mbr" ? " · " + LABEL_PROGRAM.mbr + " (" + LABEL_JALUR_MBR[duaNaskah(r) ? 2 : 1] + ")" : ""}` }),
           h("div", { class: "table-wrap" }, h("table", { class: "data" },
             h("thead", null, h("tr", null, ["Tahap", J.PERAN_PENDEK.ketua, J.PERAN_PENDEK.penguji1, J.PERAN_PENDEK.penguji2, "Nilai"].map((t, i) => h("th", { class: i ? "num" : "", text: t })))),
-            h("tbody", null, nilai.map((n) => h("tr", null, h("td", { text: `${labelTahap({ ...n, program: r.program })}${n.percobaan > 1 ? " (percobaan ke-" + n.percobaan + ")" : ""}` }),
+            h("tbody", null, nilai.map((n) => h("tr", null, h("td", { text: `${labelTahap({ ...n, program: r.program, jumlah_naskah: r.jumlah_naskah })}${n.percobaan > 1 ? " (percobaan ke-" + n.percobaan + ")" : ""}` }),
               h("td", { class: "num", text: f2(n.nilai_ketua) }), h("td", { class: "num", text: f2(n.nilai_penguji1) }),
               h("td", { class: "num", text: f2(n.nilai_penguji2) }), h("td", { class: "num", text: f2(n.nilai_ujian) })))))),
           h("p", null, h("b", { text: "Nilai akhir: " }), r.nilai_ta === null ? "belum lengkap" : `${f2(r.nilai_ta)} (${r.huruf})`),
@@ -2221,7 +2249,7 @@
         h("td", null, h("div", { style: { fontWeight: 700 }, text: t.nama }), lencanaMBR(t), perluDicek(t) ? h("span", { class: "badge warn", text: "Perlu dicek" }) : null,
           revisiTerlambat(t) ? h("span", { class: "badge bad", title: "Lebih dari 1 bulan sejak ujian; pertimbangkan sidang ulang", text: "Revisi > 1 bulan" }) : null),
         h("td", { class: "small", text: t.pembimbing || "— belum ada —" }),
-        h("td", null, badgeStatusTA(t.status)), J.tahap.map((tp) => h("td", null, tp === "publikasi" && t.program === "mbr" ? selMBR(t) : sel(tp, t))))));
+        h("td", null, badgeStatusTA(t.status)), J.tahap.map((tp) => h("td", null, tp === "publikasi" && duaNaskah(t) ? selMBR(t) : sel(tp, t))))));
       pagerBox.replaceChildren(pager(rows.length, fa, isiTabel));
     }
     const cari = h("input", { class: "input grow", type: "search", placeholder: "Cari nama, NIM, pembimbing, judul…", value: fa.cari,
@@ -2548,6 +2576,22 @@
   }
   const tglJamWIB = (iso) => iso ? new Date(iso).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";
 
+  /** Tesis: ringkasan kolom L-S form (Jalur Mahasiswa + publikasi 1/2) di kotak masuk pendaftaran. */
+  function infoJalurForm(r) {
+    const potongTeks = (t, n) => { t = String(t || ""); return t.length > n ? t.slice(0, n - 1) + "…" : t; };
+    const pf = r.publikasi_form || {};
+    if (!r.jalur_mahasiswa && !pf["1"] && !pf["2"]) return null;
+    const pub = (ke) => {
+      const x = pf[ke]; if (!x) return null;
+      return `Publikasi ${ke}: ${[x.jalur, x.status && `(${x.status})`].filter(Boolean).join(" ")}${x.nama ? " – " + potongTeks(x.nama, 60) : ""}`;
+    };
+    const mbr = /mbr|research/i.test(r.jalur_mahasiswa || "");
+    return h("div", { class: "hint" },
+      r.jalur_mahasiswa ? h("span", { class: "badge " + (mbr ? "info" : "dim"), text: mbr ? "MBR" : r.jalur_mahasiswa }) : null, " ",
+      [pub("1"), pub("2")].filter(Boolean).join(" · "),
+      pf["2"] && pf["2"].judul ? h("div", { text: "Artikel 2: " + potongTeks(pf["2"].judul, 120) }) : null);
+  }
+
   /** Peta judul kolom → field. Mengenali Google Form proposal/seminar akhir skripsi dan template sederhana. */
   function petaKolomPendaftaran(judul, tahap) {
     const k = judul.map((c) => String(c || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim());
@@ -2555,7 +2599,7 @@
     const p = {};
     p.waktu = cari((x) => /^(timestamp|waktu|cap waktu|tanggal daftar|stempel waktu)\b/.test(x));
     p.nim = cari((x) => /^nim\b/.test(x));
-    p.nama = cari((x) => /^nama\b/.test(x) && !/dosen|pembimbing/.test(x));
+    p.nama = cari((x) => /^nama\b/.test(x) && !/dosen|pembimbing|jurnal|konferensi|publikasi|venue/.test(x));
     p.email = cari((x) => /^(email|e mail|alamat email|surel)\b/.test(x) && /ugm/.test(x));       // utamakan "Email UGM"
     if (p.email < 0) p.email = cari((x) => /^(email|e mail|alamat email|surel)\b/.test(x));
     p.judul = cari((x) => /^judul/.test(x) && !/artikel|publikasi/.test(x));
@@ -2564,7 +2608,15 @@
     p.daftar = cari((x) => /^daftar (seminar|ujian)|^jenis (seminar|ujian)|^tahap\b|^daftar_seminar/.test(x));
     p.judul_proposal = cari((x) => /^judul proposal/.test(x));
     p.judul_akhir = cari((x) => /^judul (tesis|skripsi|disertasi)\b/.test(x));
-    p.judul_artikel = cari((x) => /^judul artikel|naskah publikasi/.test(x));
+    // tesis (form 18 Des, kolom L-S): Jalur Mahasiswa, Jalur/Status/Nama Jurnal-Konferensi Publikasi 1 & 2, Judul Artikel Naskah 2
+    p.judul_artikel2 = cari((x) => /^judul artikel/.test(x) && /\b2$|publikasi ?2$/.test(x));
+    p.judul_artikel = cari((x, i) => /^judul artikel|naskah publikasi/.test(x) && i !== p.judul_artikel2);
+    p.jalur_mahasiswa = cari((x) => /^jalur mahasiswa|^jalur program|^program( studi| magister)?$/.test(x));
+    for (const ke of [1, 2]) {
+      p["jalur_publikasi" + ke] = cari((x) => new RegExp(`^jalur publikasi ?${ke}\\b`).test(x));
+      p["status_publikasi" + ke] = cari((x) => new RegExp(`^status publikasi ?${ke}\\b`).test(x));
+      p["nama_publikasi" + ke] = cari((x) => /^nama (jurnal|konferensi|publikasi|venue)/.test(x) && new RegExp(`(^|\\D)${ke}$`).test(x));
+    }
     p.judul_en = cari((x) => /^title\b/.test(x));
     p.pembimbing = cari((x) => /pembimbing/.test(x) && /utama/.test(x));
     if (p.pembimbing < 0) p.pembimbing = cari((x) => /^(dosen )?pembimbing( skripsi| tesis)?$|^dosen pembimbing$|^pembimbing ?1$|^dosen pembimbing (skripsi|tesis)$|^dosen_?pembimbing/.test(x) && !/akademik|pendamping/.test(x));
@@ -2678,7 +2730,8 @@
             !r.mahasiswa_id && r.status === "baru" ? h("span", { class: "badge info", text: "mahasiswa baru" }) : null,
             Number(r.jumlah_daftar) > 1 ? h("span", { class: "badge warn", title: "Mahasiswa ini mengisi form lebih dari sekali; yang terbaru yang diproses", text: `daftar ${r.jumlah_daftar}×` }) : null),
           h("td", { class: "small judul-sel" }, potongTeks(r.judul, 140) || "—",
-            r.judul_artikel ? h("div", { class: "hint", text: "Artikel: " + potongTeks(r.judul_artikel, 120) }) : null,
+            r.judul_artikel ? h("div", { class: "hint", text: (r.publikasi_form && r.publikasi_form["2"] ? "Artikel 1: " : "Artikel: ") + potongTeks(r.judul_artikel, 120) }) : null,
+            infoJalurForm(r),
             r.link_berkas ? h("div", null, h("a", { href: r.link_berkas, target: "_blank", rel: "noopener noreferrer", text: tahap === "proposal" ? "Berkas proposal ↗" : `Draf ${J.kecil} ↗` })) : null),
           h("td", null, selPembimbing(r), r.pembimbing2_nama ? h("div", { class: "hint", text: "Pendamping: " + r.pembimbing2_nama }) : null),
           h("td", null, r.ta_id ? h("a", { href: R(`/admin/ta/${r.ta_id}`), title: "Buka data" }, badgeStatusTA(r.ta_status)) : h("span", { class: "muted small", text: "belum ada" })),
@@ -2849,6 +2902,10 @@
           const lab = ambil(r, peta.lab), ket = ambil(r, peta.keterangan);
           data.push({ tahap: tp, baris: iJudul + j + 2, waktu, nim, nama: ambil(r, peta.nama), email: ambil(r, peta.email), judul,
             judul_artikel: tp === "akhir" ? ambil(r, peta.judul_artikel) : "",
+            judul_artikel2: tp === "akhir" ? ambil(r, peta.judul_artikel2) : "",
+            jalur_mahasiswa: ambil(r, peta.jalur_mahasiswa),
+            jalur_publikasi1: ambil(r, peta.jalur_publikasi1), status_publikasi1: ambil(r, peta.status_publikasi1), nama_publikasi1: ambil(r, peta.nama_publikasi1),
+            jalur_publikasi2: ambil(r, peta.jalur_publikasi2), status_publikasi2: ambil(r, peta.status_publikasi2), nama_publikasi2: ambil(r, peta.nama_publikasi2),
             judul_en: ambil(r, peta.judul_en), pembimbing: ambil(r, peta.pembimbing) || ambil(r, peta.pembimbing_cadangan), pembimbing2: ambil(r, peta.pembimbing2),
             link_berkas: ambil(r, peta.link_berkas), link_berkas2: ambil(r, peta.link_berkas2),
             keterangan: [lab && "Lab/KBK: " + lab, ket].filter(Boolean).join(" · ") });
@@ -2904,7 +2961,7 @@
       h("div", { class: "card" },
         h("h2", { text: "Unggah CSV / tempel dari spreadsheet" }),
         h("p", { class: "small" }, "Google Sheets → File → Download → CSV, atau salin langsung. Kolom form dikenali otomatis; bisa juga template sederhana ",
-          h("code", { text: satuForm ? `waktu, daftar_seminar, nim, nama, email, dosen_pembimbing, judul_${J.kecil}, judul_artikel` : `waktu, nim, nama, email, dosen_pembimbing, judul_${J.kecil}` }),
+          h("code", { text: satuForm ? `waktu, daftar_seminar, nim, nama, email, dosen_pembimbing, judul_${J.kecil}, judul_artikel, jalur_mahasiswa, jalur_publikasi1, status_publikasi1, nama_publikasi1, jalur_publikasi2, status_publikasi2, nama_publikasi2, judul_artikel2` : `waktu, nim, nama, email, dosen_pembimbing, judul_${J.kecil}` }),
           satuForm ? ` (waktu & daftar_seminar opsional — tanpa daftar_seminar semua baris masuk tab ${TAHAP[tahap]}; dosen_pembimbing boleh kode 3 huruf, mis. TAD).` : "."),
         h("div", { class: "form-grid" },
           h("div", { class: "field" }, h("label", { text: "Hanya respons sejak" }), fSejak,
@@ -3146,20 +3203,27 @@
     const fLN = h("input", { class: "input", type: "url", value: t.link_naskah || "", placeholder: "https://…" });
     const fCat = h("textarea", { class: "input", rows: 2, value: t.catatan_admin || "", placeholder: "Catatan internal admin (kosongkan bila sudah beres)" });
     const [fMulai, fSelesai] = fieldTanggalTA(t);
-    const mbr = !!J.programMBR && t.program === "mbr";
+    const mbr = duaNaskah(t);       // dua naskah publikasi (MBR jalur prosiding)
     const fProgram = J.programMBR ? h("select", { class: "input" }, Object.entries(LABEL_PROGRAM).map(([k, v]) => h("option", { value: k, text: v, selected: (t.program || "reguler") === k }))) : null;
+    const fJalur = J.programMBR ? h("select", { class: "input" }, Object.entries(LABEL_JALUR_MBR).map(([k, v]) => h("option", { value: k, text: v, selected: String(t.jumlah_naskah || 1) === k }))) : null;
+    const boxJalur = fJalur ? h("div", { class: "field" }, h("label", { text: "Jalur publikasi MBR" }), fJalur,
+      h("span", { class: "hint", text: `Jalur prosiding: dua ${TAHAP.publikasi.toLowerCase()} (rubrik sama), nilai akhir memakai rata-ratanya. Jalur jurnal: satu naskah seperti Reguler.` })) : null;
+    if (fProgram) { const tampil = () => { boxJalur.hidden = fProgram.value !== "mbr"; }; fProgram.addEventListener("change", tampil); tampil(); }
 
     async function simpanTA() {
       for (const [f, n] of [[fLP, "proposal"], [fLN, "naskah"]]) if (f.value.trim() && !/^https:\/\//.test(f.value.trim())) return toast(`Tautan ${n} harus diawali https://`, "bad");
       if (fPb2.value && fPb2.value === fPb.value) return toast("Pembimbing utama dan pendamping tidak boleh orang yang sama.", "bad");
-      const gantiProgram = fProgram && fProgram.value !== (t.program || "reguler");
-      if (gantiProgram && !(await dialog({ title: `Ubah program menjadi ${LABEL_PROGRAM[fProgram.value]}?`,
-        body: fProgram.value === "mbr"
-          ? `Mahasiswa MBR dinilai dengan dua naskah publikasi (rubrik sama). Nilai akhir = (2 × ${TAHAP.proposal} + 5 × ${TAHAP.akhir} + 1 × rata-rata ${TAHAP.publikasi} 1 & 2) / 8.${t.akhir_id ? ` ${TAHAP.publikasi} 2 langsung dibuat dengan jadwal & tim ${TAHAP.akhir}.` : ""}`
-          : `${TAHAP.publikasi} 2 yang belum dinilai akan dihapus; nilai akhir kembali memakai satu naskah publikasi.`,
-        ok: "Ubah program" }))) return;
+      const progBaru = fProgram ? fProgram.value : t.program || "reguler";
+      const nBaru = progBaru === "mbr" && fJalur ? Number(fJalur.value) : 1;
+      const gantiProgram = fProgram && (progBaru !== (t.program || "reguler") || nBaru !== Number(t.jumlah_naskah || 1));
+      const judulGanti = progBaru === "mbr" ? `${LABEL_PROGRAM.mbr}, jalur ${LABEL_JALUR_MBR[nBaru]}` : LABEL_PROGRAM.reguler;
+      if (gantiProgram && !(await dialog({ title: `Ubah menjadi ${judulGanti}?`,
+        body: nBaru === 2
+          ? `Dinilai dengan dua naskah publikasi (rubrik sama). Nilai akhir = (2 × ${TAHAP.proposal} + 5 × ${TAHAP.akhir} + 1 × rata-rata ${TAHAP.publikasi} 1 & 2) / 8.${t.akhir_id ? ` ${TAHAP.publikasi} 2 langsung dibuat dengan jadwal & tim ${TAHAP.akhir}.` : ""}`
+          : `Satu naskah publikasi; nilai akhir = (2 × ${TAHAP.proposal} + 5 × ${TAHAP.akhir} + 1 × ${TAHAP.publikasi}) / 8.${mbr ? ` ${TAHAP.publikasi} 2 yang belum dinilai akan dihapus.` : ""}`,
+        ok: "Ubah" }))) return;
       try {
-        if (gantiProgram) await q(SP().from("tugas_akhir").update({ program: fProgram.value }).eq("id", id));
+        if (gantiProgram) await q(SP().from("tugas_akhir").update({ program: progBaru, jumlah_naskah: nBaru }).eq("id", id));
         await q(SP().from("tugas_akhir").update({
           status: fStatus.value, judul_proposal: fJP.value.trim() || null, judul_akhir: fJA.value.trim() || null,
           link_proposal: fLP.value.trim() || null, link_naskah: fLN.value.trim() || null, catatan_admin: fCat.value.trim() || null,
@@ -3192,7 +3256,8 @@
           h("span", { class: "hint", text: `Otomatis menjadi ${J.slotNama} di setiap ujian. Mengganti pembimbing juga mengganti ${J.slotNama} pada ujian yang masih terbuka.` })),
         h("div", { class: "field" }, h("label", { text: "Pembimbing pendamping (opsional)" }), fPb2),
         fProgram ? h("div", { class: "field" }, h("label", { text: "Program" }), fProgram,
-          h("span", { class: "hint", text: `Magister by Research: dua ${TAHAP.publikasi.toLowerCase()} (rubrik sama), nilai akhir memakai rata-ratanya.` })) : h("div", { class: "field" }),
+          h("span", { class: "hint", text: "Magister by Research: 1 jurnal internasional bereputasi atau 2 prosiding konferensi internasional bereputasi." })) : h("div", { class: "field" }),
+        boxJalur || h("div", { class: "field" }),
         h("div", { class: "field" }, h("label", { text: "Mulai bimbingan" }), fMulai),
         h("div", { class: "field" }, h("label", { text: "Tanggal lulus / berhenti" }), fSelesai,
           h("span", { class: "hint", text: "Terisi otomatis saat status Selesai/Batal (tanggal ujian terakhir); boleh dikoreksi." })),

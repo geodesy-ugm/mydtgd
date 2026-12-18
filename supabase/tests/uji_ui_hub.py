@@ -12,6 +12,13 @@ HUBURL = ROOT + "sirisma/hub.html"
 KONF = "The 2nd International Conference on Data Science and Geoinformatics (ICDSG 2026)"
 
 
+SEJAJAR_JS = """() => { const salah = [];
+  document.querySelectorAll('.konf-grid').forEach(g => { if (!g.offsetParent) return;
+    const kol = getComputedStyle(g).gridTemplateColumns.split(' ').length, k = [...g.children];
+    for (let i = 0; i < k.length; i += kol) { const baris = k.slice(i, i + kol).map(e => e.getBoundingClientRect());
+      if (baris.some(r => Math.abs(r.top - baris[0].top) > 0.5 || Math.abs(r.height - baris[0].height) > 0.5)) salah.push(i / kol + 1); } });
+  return { kartu: document.querySelectorAll('.konf-grid > .konf').length, salah }; }"""
+
 def isi_form(p, nilai):
     for k, v in nilai.items():
         el = p.locator(f"#dialogBesar [name='{k}']")
@@ -82,6 +89,8 @@ with sync_playwright() as pw:
         cek(p.locator("#app button", has_text="Hapus").count() == 0, "dosen: tanpa tombol Hapus")
         cek(p.locator(".konf button[data-aksi='ajukan-ubah']").count() >= 1 and p.locator("table.hub button[data-aksi='ajukan-ubah']").count() > 100, "dosen: tombol Ajukan perubahan di konferensi & jurnal")
         p.click("details.lipat summary")   # tenggat ICDSG 2026 sudah lewat → di daftar "sudah ditutup"
+        r = p.evaluate(SEJAJAR_JS)
+        cek(r["kartu"] >= 3 and not r["salah"], f"kartu konferensi sejajar & sama tinggi per baris ({r})")
         kartu = p.locator(".konf", has_text="ICDSG 2026").first
         kartu.locator("button[data-aksi='ajukan-ubah']").click(); p.wait_for_selector("#dialogBesar[open] [name='nama']")
         cek(p.locator("#dialogBesar [name='nama']").input_value() == KONF and p.locator("#dialogBesar [name='batas_akhir']").input_value() == "2026-09-05", "form perubahan terisi data sekarang")

@@ -1146,12 +1146,29 @@
     };
     tampil(eksOk() ? tabs([["#/monitor" + (param.get("p") ? "?p=" + param.get("p") : ""), "Monitor kelas", "kelas"],
       ["#/monitor?tab=eksekutif" + (param.get("p") ? "&p=" + param.get("p") : ""), "Dashboard Eksekutif", "eks"]], "kelas") : null,
-      pageHead(adm() ? "Admin" : "Dosen", "Monitor asisten", `Pantau logbook tiap pertemuan, beri catatan, dan reviu di akhir semester · ${namaPeriode(pid)}.`),
+      pageHead(adm() ? "Admin" : "Dosen", "Monitor asisten", `Pantau logbook tiap pertemuan, beri catatan, dan reviu di akhir semester · ${namaPeriode(pid)}.`,
+        tombolDataAsisten(() => rows.flatMap((k) => k.asisten.map((a) => ({ ...a, kode_mk: k.kode_mk, nama_mk: k.nama_mk, kelas: k.kelas, kebutuhan: k.kebutuhan }))),
+          namaPeriode(pid), (ref && ref.pengaturan && ref.pengaturan.target_pertemuan) || 14)),
       h("div", { class: "notice info", text: "Reviu akhir semester melekat pada mahasiswa dan ditampilkan kepada dosen pengampu bila ia mendaftar asisten lagi di semester berikutnya." }),
       h("div", { class: "filters" }, fPeriode(pid, "#/monitor"), h("div", { class: "field grow" }, h("label", { text: "Cari" }),
         h("input", { class: "input", type: "search", placeholder: "MK, kelas, nama asisten…", on: { input: debounce((e) => { st.cari = e.target.value; gambar(); }, 200) } }))), isi);
     gambar();
   }
+  // CSV "Data Asisten": NIM, Nama, MK, Kelas, Status Rekap Logbook (dipakai di Monitor kelas & Dashboard Eksekutif).
+  // Status dibandingkan dengan target pertemuan di pengaturan (bawaan 14): Lengkap / Belum lengkap / Belum mengisi.
+  function unduhDataAsisten(list, periode, target) {
+    const t = Number(target) || 14;
+    const status = (n) => (!n ? "Belum mengisi" : n >= t ? "Lengkap" : "Belum lengkap");
+    const urut = list.slice().sort((a, b) => `${a.nama_mk} ${a.kelas} ${a.nama}`.localeCompare(`${b.nama_mk} ${b.kelas} ${b.nama}`, "id"));
+    const b = [["NIM", "Nama", "Kode MK", "Mata kuliah", "Jenis", "Kelas", "Jumlah logbook", "Target pertemuan", "Status rekap logbook"].map(csvEsc).join(",")];
+    urut.forEach((a) => b.push([a.nim || "", a.nama, a.kode_mk, a.nama_mk, a.kebutuhan === "Tutor" ? "Tutor" : "Asisten Praktikum", a.kelas,
+      a.jumlah_log || 0, t, `${status(a.jumlah_log)} (${a.jumlah_log || 0}/${t})`].map(csvEsc).join(",")));
+    unduhCsv(`Data_Asisten_${String(periode || "").replace(/\W+/g, "_")}.csv`, b);
+  }
+  const tombolDataAsisten = (ambil, periode, target, kecil) => h("button", { class: "btn btn-outline" + (kecil ? " btn-sm" : ""), type: "button", title: "NIM, nama, MK, kelas, status rekap logbook",
+    on: { click: () => { const l = ambil(); if (!l.length) { toast("Belum ada asisten diterima pada periode ini.", "bad"); return; } unduhDataAsisten(l, periode, target); } } },
+    svg(IK.unduh, 16), "Unduh CSV Data Asisten");
+
   async function lihatLogbook(a, k) {
     const tb = h("div", null, h("div", { class: "loading-screen kecil" }, h("span", { class: "spinner" })));
     const ctl = bukaBesar(`Logbook ${a.nama}`, `${k.nama_mk} · kelas ${k.kelas}`, tb, null);
@@ -1911,7 +1928,8 @@
       P.akhir_mulai ? h("span", { class: "badge", text: `Akhir semester sejak ${tglIndo(P.akhir_mulai, true)} (minggu ${P.minggu_total - (P.minggu_akhir || 2) + 1}–${P.minggu_total})` }) : null];
     tampil(navTab,
       hero("Dashboard Eksekutif Asisten", `Serapan kebutuhan asisten, seleksi pendaftar, dan kedisiplinan logbook asisten praktikum & tutor${me.jabatan ? " · " + me.jabatan : ""}.`, null, meta),
-      h("div", { class: "filters eks-filter" }, fP, h("div", { class: "field" }, h("label", { text: " " }), bMasa)),
+      h("div", { class: "filters eks-filter" }, fP, h("div", { class: "field" }, h("label", { text: " " }), h("div", { class: "actions" }, bMasa,
+        tombolDataAsisten(() => A, nm, P.target, true)))),
       eksKebutuhan(K, D, nm), eksPendaftaran(K, D, nm), eksDisiplin(A, D, P), eksTren(D));
   }
 

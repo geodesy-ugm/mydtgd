@@ -1,3 +1,5 @@
-waktu;daftar_seminar;nim;nama;email;dosen_pembimbing;judul_tesis;judul_artikel
-25/11/2026 09:00:00;Proposal Tesis;25/569999/PTK/16999;Nama Mahasiswa Contoh;nama.contoh@mail.ugm.ac.id;TAD;Judul proposal tesis mahasiswa;
-25/11/2026 10:00:00;Tesis;24/541053/PTK/15930;Nama Mahasiswa Lain;nama.lain@mail.ugm.ac.id;RAN;Judul tesis mahasiswa;Judul artikel di naskah publikasi
+waktu;daftar_seminar;nim;nama;email;dosen_pembimbing;judul_tesis;judul_artikel;jalur_mahasiswa;jalur_publikasi1;status_publikasi1;nama_publikasi1;jalur_publikasi2;status_publikasi2;nama_publikasi2;judul_artikel2
+25/11/2026 09:00:00;Proposal Tesis;25/569999/PTK/16999;Nama Mahasiswa Contoh;nama.contoh@mail.ugm.ac.id;TAD;Judul proposal tesis mahasiswa;;Reguler;;;;;;;
+25/11/2026 10:00:00;Tesis;24/541053/PTK/15930;Nama Mahasiswa Lain;nama.lain@mail.ugm.ac.id;RAN;Judul tesis mahasiswa;Judul artikel di naskah publikasi;Reguler;Jurnal Nasional (Sinta 1 - Sinta 2);Accepted;Nama jurnal;;;;
+25/11/2026 11:00:00;Tesis;24/541054/PTK/15931;Mahasiswa MBR Jurnal;mbr.jurnal@mail.ugm.ac.id;HST;Judul tesis MBR;Judul artikel jurnal;MBR;Jurnal Internasional;Submitted;Nama jurnal internasional;;;;
+25/11/2026 12:00:00;Tesis;24/541055/PTK/15932;Mahasiswa MBR Prosiding;mbr.prosiding@mail.ugm.ac.id;CAR;Judul tesis MBR;Judul artikel konferensi 1;MBR;Konferensi Internasional;Accepted;Nama konferensi 1;Konferensi Internasional;Submitted;Nama konferensi 2;Judul artikel konferensi 2

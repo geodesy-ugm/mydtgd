@@ -1,9 +1,9 @@
 -- =====================================================================
--- Uji SIPINTAS Tesis - Magister by Research (MBR), migrasi 20261218000100_tesis_mbr.sql.
+-- Uji SIPINTAS Tesis - Magister by Research (MBR), migrasi 20261218000100_tesis_mbr.sql + 000200 (jalur publikasi).
 -- DB uji: db_lengkap.sh + semua migrasi 20261122* ... 20261218*. Berhenti pada kegagalan pertama.
--- Tesis M (MBR): proposal + seminar tesis + naskah publikasi 1 & 2 (jadwal/tim bisa terpisah).
--- Tesis R (Reguler): hanya naskah publikasi 1 (perilaku lama).
--- Tesis G: Reguler -> MBR -> Reguler (ganti program).
+-- Tesis M (MBR jalur 2 prosiding konferensi): proposal + seminar tesis + naskah publikasi 1 & 2 (jadwal/tim bisa terpisah).
+-- Tesis R (Reguler): hanya naskah publikasi 1 (perilaku lama); Reguler -> MBR konferensi -> Reguler.
+-- Tesis J (MBR jalur 1 jurnal internasional): hanya naskah 1; jurnal -> konferensi -> jurnal.
 -- =====================================================================
 \set ON_ERROR_STOP 1
 \set QUIET 1
@@ -48,9 +48,9 @@ do $$ declare m uuid; i int; begin
   for i in 1..3 loop
     insert into core.orang (email, nama) values (format('uji.mbr%s@mail.ugm.ac.id', i), 'Uji MBR ' || i) returning id into m;
     insert into core.mahasiswa (orang_id, nim, angkatan, jenjang, prodi) values (m, format('25/59930%s/PTK/1793%s', i, i), 2025, 'S2', 'Magister Teknik Geomatika');
-    insert into sipintas.tugas_akhir (id, jenis, mahasiswa_id, status, judul_proposal, program)
+    insert into sipintas.tugas_akhir (id, jenis, mahasiswa_id, status, judul_proposal, program, jumlah_naskah)
     values (('f1000000-0000-0000-0000-00000000000' || i)::uuid, 'tesis', m, 'seminar_proposal', 'Judul MBR ' || i,
-            case when i = 1 then 'mbr' else 'reguler' end);
+            case when i = 2 then 'reguler' else 'mbr' end, case when i = 1 then 2 else 1 end);
     insert into sipintas.pembimbing (tugas_akhir_id, urutan, orang_id) values (('f1000000-0000-0000-0000-00000000000' || i)::uuid, 1, pg_temp.dosen('RAN'));
   end loop;
 end $$;
@@ -64,8 +64,10 @@ insert into sipintas.penguji (ujian_id, peran, orang_id) values
   ('f2000000-0000-0000-0000-000000000001', 'ketua', pg_temp.dosen('TAD')), ('f2000000-0000-0000-0000-000000000001', 'penguji1', pg_temp.dosen('HST'));
 insert into sipintas.ujian (id, tugas_akhir_id, tahap, tanggal, jam_mulai, jam_selesai, ruang) values
   ('f3000000-0000-0000-0000-000000000001', 'f1000000-0000-0000-0000-000000000001', 'akhir', current_date, '09:00', '11:00', 'Ruang Sidang 1'),
-  ('f3000000-0000-0000-0000-000000000002', 'f1000000-0000-0000-0000-000000000002', 'akhir', current_date, '13:00', '15:00', 'Ruang Sidang 2');
+  ('f3000000-0000-0000-0000-000000000002', 'f1000000-0000-0000-0000-000000000002', 'akhir', current_date, '13:00', '15:00', 'Ruang Sidang 2'),
+  ('f3000000-0000-0000-0000-000000000003', 'f1000000-0000-0000-0000-000000000003', 'akhir', current_date, '15:00', '17:00', 'Ruang Sidang 3');
 insert into sipintas.penguji (ujian_id, peran, orang_id) values
+  ('f3000000-0000-0000-0000-000000000003', 'ketua', pg_temp.dosen('TAD')), ('f3000000-0000-0000-0000-000000000003', 'penguji1', pg_temp.dosen('HST')),
   ('f3000000-0000-0000-0000-000000000001', 'ketua', pg_temp.dosen('TAD')), ('f3000000-0000-0000-0000-000000000001', 'penguji1', pg_temp.dosen('HST')),
   ('f3000000-0000-0000-0000-000000000002', 'ketua', pg_temp.dosen('TAD')), ('f3000000-0000-0000-0000-000000000002', 'penguji1', pg_temp.dosen('HST'));
 reset role;
@@ -78,7 +80,8 @@ do $$ begin
           and (u.tanggal, u.jam_mulai, u.ruang) = (current_date, '09:00'::time, 'Ruang Sidang 1')) = 2, 'jadwal ikut seminar tesis';
   assert pg_temp.panel(pg_temp.pub('f1000000-0000-0000-0000-000000000001', 1)) = 'ketua=TAD,penguji1=HST,penguji2=RAN'
      and pg_temp.panel(pg_temp.pub('f1000000-0000-0000-0000-000000000001', 2)) = 'ketua=TAD,penguji1=HST,penguji2=RAN', 'tim ikut seminar tesis';
-  raise notice 'OK  MBR: Naskah Publikasi 1 & 2 dibuat otomatis (jadwal & tim = seminar tesis); Reguler: hanya naskah 1';
+  assert pg_temp.pub('f1000000-0000-0000-0000-000000000003', 1) is not null and pg_temp.pub('f1000000-0000-0000-0000-000000000003', 2) is null, 'MBR jurnal: hanya naskah 1';
+  raise notice 'OK  MBR konferensi: Naskah Publikasi 1 & 2 dibuat otomatis (jadwal & tim = seminar tesis); MBR jurnal & Reguler: hanya naskah 1';
 end $$;
 select pg_temp.pub('f1000000-0000-0000-0000-000000000001', 1) as p1, pg_temp.pub('f1000000-0000-0000-0000-000000000001', 2) as p2 \gset
 
@@ -150,7 +153,7 @@ set role authenticated;
 select pg_temp.sebagai(:'e_ran');
 do $$ declare p jsonb; rg jsonb; rk jsonb; begin
   p := sipintas.previu_nilai('f3000000-0000-0000-0000-000000000001');
-  assert p ->> 'program' = 'mbr', 'previu: program';
+  assert p ->> 'program' = 'mbr' and (p ->> 'jumlah_naskah')::int = 2, 'previu: program & jumlah naskah';
   assert (select count(*) from jsonb_array_elements(p -> 'ujian') e where e ->> 'tahap' = 'publikasi') = 2, 'previu: 2 naskah';
   assert (select string_agg(e ->> 'ke', ',' order by (e ->> 'ke')::int) from jsonb_array_elements(p -> 'ujian') e where e ->> 'tahap' = 'publikasi') = '1,2', 'previu: ke 1,2';
   rg := sipintas.ringkasan_nilai('f1000000-0000-0000-0000-000000000001');
@@ -174,24 +177,50 @@ select pg_temp.harus_gagal($$select sipintas.simpan_publikasi('f1000000-0000-000
 
 -- ---------- 6. ganti program ----------
 select pg_temp.harus_gagal($$update sipintas.tugas_akhir set program = 'reguler' where id = 'f1000000-0000-0000-0000-000000000001'$$, 'MBR -> Reguler padahal naskah 2 sudah dinilai');
-update sipintas.tugas_akhir set program = 'mbr' where id = 'f1000000-0000-0000-0000-000000000002';      -- Reguler -> MBR (seminar tesis sudah dijadwalkan)
+select pg_temp.harus_gagal($$update sipintas.tugas_akhir set jumlah_naskah = 1 where id = 'f1000000-0000-0000-0000-000000000001'$$, 'konferensi -> jurnal padahal naskah 2 sudah dinilai');
+update sipintas.tugas_akhir set jumlah_naskah = 2 where id = 'f1000000-0000-0000-0000-000000000002';    -- Reguler tidak bisa dua naskah (dipaksa 1)
+update sipintas.tugas_akhir set program = 'mbr' where id = 'f1000000-0000-0000-0000-000000000002';      -- Reguler -> MBR (bawaan jalur jurnal: 1 naskah)
+do $$ begin
+  assert (select jumlah_naskah from sipintas.tugas_akhir where id = 'f1000000-0000-0000-0000-000000000002') = 1
+     and pg_temp.pub('f1000000-0000-0000-0000-000000000002', 2) is null, 'Reguler / MBR jurnal: tetap satu naskah';
+end $$;
+update sipintas.tugas_akhir set jumlah_naskah = 2 where id = 'f1000000-0000-0000-0000-000000000002';    -- MBR jalur konferensi (seminar tesis sudah dijadwalkan)
 reset role;
 do $$ declare v uuid := pg_temp.pub('f1000000-0000-0000-0000-000000000002', 2); begin
   assert v is not null, 'naskah 2 dibuat saat program diubah ke MBR';
   assert (select (tanggal, ruang) = (current_date, 'Ruang Sidang 2') from sipintas.ujian where id = v), 'jadwal naskah 2 = seminar tesis';
   assert pg_temp.panel(v) = 'ketua=TAD,penguji1=HST,penguji2=RAN', 'tim naskah 2 = seminar tesis: ' || pg_temp.panel(v);
-  raise notice 'OK  Reguler -> MBR: Naskah Publikasi 2 dibuat dengan jadwal & tim seminar tesis';
+  raise notice 'OK  Reguler -> MBR jalur konferensi: Naskah Publikasi 2 dibuat dengan jadwal & tim seminar tesis';
 end $$;
 set role authenticated;
 select pg_temp.sebagai('afiat@ugm.ac.id');
 update sipintas.tugas_akhir set program = 'reguler' where id = 'f1000000-0000-0000-0000-000000000002';  -- kembali (belum dinilai)
 select pg_temp.sebagai(:'e_hst');
-update sipintas.tugas_akhir set program = 'mbr' where id = 'f1000000-0000-0000-0000-000000000003';   -- RLS: 0 baris berubah
+update sipintas.tugas_akhir set jumlah_naskah = 2 where id = 'f1000000-0000-0000-0000-000000000003';   -- RLS: 0 baris berubah
 reset role;
 do $$ begin
-  assert pg_temp.pub('f1000000-0000-0000-0000-000000000002', 2) is null, 'naskah 2 dihapus';
-  assert (select program from sipintas.tugas_akhir where id = 'f1000000-0000-0000-0000-000000000003') = 'reguler', 'dosen tidak bisa mengubah program';
-  raise notice 'OK  MBR -> Reguler (belum dinilai): Naskah Publikasi 2 dihapus; dosen biasa tidak bisa mengubah program';
+  assert pg_temp.pub('f1000000-0000-0000-0000-000000000002', 2) is null
+     and (select jumlah_naskah from sipintas.tugas_akhir where id = 'f1000000-0000-0000-0000-000000000002') = 1, 'naskah 2 dihapus, kembali 1 naskah';
+  assert (select jumlah_naskah from sipintas.tugas_akhir where id = 'f1000000-0000-0000-0000-000000000003') = 1, 'dosen tidak bisa mengubah jalur';
+  raise notice 'OK  MBR -> Reguler (belum dinilai): Naskah Publikasi 2 dihapus; dosen biasa tidak bisa mengubah program/jalur';
+end $$;
+-- MBR jurnal -> konferensi -> jurnal (admin)
+set role authenticated;
+select pg_temp.sebagai('afiat@ugm.ac.id');
+update sipintas.tugas_akhir set jumlah_naskah = 2 where id = 'f1000000-0000-0000-0000-000000000003';
+reset role;
+do $$ begin
+  assert pg_temp.pub('f1000000-0000-0000-0000-000000000003', 2) is not null, 'jurnal -> konferensi: naskah 2 dibuat';
+  assert (select v.jumlah_naskah from sipintas.v_ta v where v.id = 'f1000000-0000-0000-0000-000000000003') = 2
+     and (select v.jumlah_naskah from sipintas.v_rekap v where v.tugas_akhir_id = 'f1000000-0000-0000-0000-000000000003') = 2, 'v_ta & v_rekap: jumlah_naskah';
+end $$;
+set role authenticated;
+select pg_temp.sebagai('afiat@ugm.ac.id');
+update sipintas.tugas_akhir set jumlah_naskah = 1 where id = 'f1000000-0000-0000-0000-000000000003';
+reset role;
+do $$ begin
+  assert pg_temp.pub('f1000000-0000-0000-0000-000000000003', 2) is null, 'konferensi -> jurnal: naskah 2 (belum dinilai) dihapus';
+  raise notice 'OK  MBR jalur jurnal <-> konferensi: Naskah Publikasi 2 dibuat / dihapus';
 end $$;
 
 -- ---------- 7. tutup otomatis memakai naskah 2 juga ----------
