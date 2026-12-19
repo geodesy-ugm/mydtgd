@@ -229,6 +229,78 @@ select pg_temp.harus_gagal(format($$select sipintas.kk_kirim_nilai(%L, %L::jsonb
 select pg_temp.harus_gagal($$insert into sipintas.kk_nilai select penilaian_id, mahasiswa_id, butir_id, 99 from sipintas.kk_nilai limit 1$$, 'insert langsung ke kk_nilai');
 select pg_temp.harus_gagal(format($$update sipintas.kk_penilaian set dikunci = false where id = %L$$, :'pen_s1'), 'dosen membuka kunci sendiri');
 
+-- ---------- 4b. Pre-test Alat: soal pilihan (opsional) per mahasiswa ----------
+select pg_temp.sebagai('sigitm@ugm.ac.id');
+select pg_temp.cek((select count(*) = 2 and bool_and(jsonb_array_length(b.pilihan) = 4)
+                    from sipintas.kk_butir b join sipintas.kk_komponen k on k.id = b.komponen_id
+                    where k.periode_id = :'per' and b.pilihan is not null)
+   and (select string_agg(b.no::text, ',' order by b.no) from sipintas.kk_butir b join sipintas.kk_komponen k on k.id = b.komponen_id
+        where k.periode_id = :'per' and k.kode = 'pretest' and b.pilihan is not null) = '2,3',
+   'periode baru: daftar soal pilihan a-d ikut disalin ke butir 2 & 3 Pre-test');
+select pg_temp.cek((select count(*) from sipintas.kk_butir b join sipintas.kk_komponen k on k.id = b.komponen_id
+                    join sipintas.kk_periode p on p.id = k.periode_id where p.kode = '2025/2026' and b.pilihan is not null) = 2,
+   'periode 2025/2026: butir soal pilihan Pre-test diberi daftar a-d');
+select p.id as pen_pt, k.id as komp_pt from sipintas.kk_penilaian p join sipintas.kk_komponen k on k.id = p.komponen_id
+ where k.periode_id = :'per' and k.kode = 'pretest' and p.kelompok_id = :'kel1' \gset
+select id as bt1 from sipintas.kk_butir where komponen_id = :komp_pt and no = 1 \gset
+select id as bt2 from sipintas.kk_butir where komponen_id = :komp_pt and no = 2 \gset
+select id as bt3 from sipintas.kk_butir where komponen_id = :komp_pt and no = 3 \gset
+select pg_temp.mhs('23/999101/TK/99101') as m1, pg_temp.mhs('23/999102/TK/99102') as m2 \gset
+select pg_temp.sebagai(pg_temp.email('DYN'));
+-- draf: skor satu mahasiswa + soal pilihan (kode dinormalkan ke huruf kecil)
+select sipintas.kk_kirim_nilai(:'pen_pt', jsonb_build_object(:'m1', jsonb_build_object(:bt1, 85, :bt2, 80)), false, null,
+       jsonb_build_object(:'m1', jsonb_build_object(:bt2, 'a', :bt3, ' C '))) is not null as x \gset
+select pg_temp.cek((select string_agg(kode, ',' order by butir_id) from sipintas.kk_pilihan where penilaian_id = :'pen_pt' and mahasiswa_id = :'m1') = 'a,c',
+   'penguji mencatat soal pilihan a (soal 1) dan c (soal 2) untuk mahasiswa 1');
+-- pemanggilan lama tanpa p_pilihan tidak mengubah pilihan tersimpan
+select sipintas.kk_kirim_nilai(:'pen_pt', jsonb_build_object(:'m1', jsonb_build_object(:bt3, 75)), false) is not null as x \gset
+select pg_temp.cek((select count(*) from sipintas.kk_pilihan where penilaian_id = :'pen_pt') = 2, 'kirim tanpa p_pilihan: pilihan tersimpan tetap');
+-- pilihan tanpa skor boleh (opsional, dicatat lebih dulu)
+select sipintas.kk_kirim_nilai(:'pen_pt', '{}'::jsonb, false, null, jsonb_build_object(:'m2', jsonb_build_object(:bt2, 'b'))) is not null as x \gset
+select pg_temp.cek((select kode from sipintas.kk_pilihan where penilaian_id = :'pen_pt' and mahasiswa_id = :'m2') = 'b', 'soal pilihan dapat dicatat sebelum skor diisi');
+select pg_temp.harus_gagal(format($$select sipintas.kk_kirim_nilai(%L, '{}'::jsonb, false, null, jsonb_build_object(%L, jsonb_build_object(%s, 'b')))$$, :'pen_pt', :'m2', :bt3),
+   'soal pilihan yang sama di soal 1 dan soal 2 untuk satu mahasiswa');
+select pg_temp.cek((select count(*) from sipintas.kk_pilihan where penilaian_id = :'pen_pt' and mahasiswa_id = :'m2') = 1, 'penolakan membatalkan seluruh kiriman');
+select pg_temp.harus_gagal(format($$select sipintas.kk_kirim_nilai(%L, '{}'::jsonb, false, null, jsonb_build_object(%L, jsonb_build_object(%s, 'e')))$$, :'pen_pt', :'m2', :bt3),
+   'kode soal pilihan di luar a-d');
+select pg_temp.harus_gagal(format($$select sipintas.kk_kirim_nilai(%L, '{}'::jsonb, false, null, jsonb_build_object(%L, jsonb_build_object(%s, 'a')))$$, :'pen_pt', :'m2', :bt1),
+   'soal pilihan pada butir tanpa daftar pilihan (sentering)');
+select pg_temp.harus_gagal(format($$select sipintas.kk_kirim_nilai(%L, '{}'::jsonb, false, null, jsonb_build_object(%L, jsonb_build_object(%s, 'a')))$$, :'pen_pt', :'mhs_lain', :bt2),
+   'soal pilihan untuk mahasiswa kelompok lain');
+select pg_temp.harus_gagal(format($$select sipintas.kk_kirim_nilai(%L, '{}'::jsonb, false, null, '[1]'::jsonb)$$, :'pen_pt'), 'format soal pilihan bukan objek');
+select pg_temp.harus_gagal($$insert into sipintas.kk_pilihan select penilaian_id, mahasiswa_id, butir_id, 'd' from sipintas.kk_pilihan limit 1$$, 'insert langsung ke kk_pilihan');
+-- hapus pilihan dengan null
+select sipintas.kk_kirim_nilai(:'pen_pt', '{}'::jsonb, false, null, jsonb_build_object(:'m2', jsonb_build_object(:bt2, null))) is not null as x \gset
+select pg_temp.cek(not exists (select 1 from sipintas.kk_pilihan where penilaian_id = :'pen_pt' and mahasiswa_id = :'m2'), 'pilihan dihapus dengan null');
+-- dosen lain tidak melihat; admin & pemantau melihat
+select pg_temp.sebagai(pg_temp.email('DAT'));
+select pg_temp.cek((select count(*) from sipintas.kk_pilihan) = 0, 'dosen lain tidak melihat soal pilihan penilaian Pre-test');
+select pg_temp.harus_gagal(format($$select sipintas.kk_kirim_nilai(%L, '{}'::jsonb, false, null, jsonb_build_object(%L, jsonb_build_object(%s, 'd')))$$, :'pen_pt', :'m2', :bt2),
+   'dosen lain mencatat soal pilihan');
+select pg_temp.sebagai('herisutanta@ugm.ac.id');
+select pg_temp.cek((select count(*) from sipintas.kk_pilihan where penilaian_id = :'pen_pt') = 2, 'pemantau KK melihat soal pilihan');
+-- pilihan mahasiswa ikut terhapus bila ia dikeluarkan dari kelompok (belum bernilai): kelompok 2, penguji MBS
+select pg_temp.sebagai('sigitm@ugm.ac.id');
+select p.id as pen_pt2 from sipintas.kk_penilaian p where p.kelompok_id = :'kel2' and p.komponen_id = :komp_pt \gset
+select pg_temp.sebagai(pg_temp.email('MBS'));
+select sipintas.kk_kirim_nilai(:'pen_pt2', '{}'::jsonb, false, null, jsonb_build_object(:'mhs_lain', jsonb_build_object(:bt3, 'd'))) is not null as x \gset
+select pg_temp.sebagai('sigitm@ugm.ac.id');
+select pg_temp.cek((select count(*) from sipintas.kk_pilihan where penilaian_id = :'pen_pt2') = 1, 'MBS mencatat soal pilihan d untuk anggota kelompok 2');
+select sipintas.kk_kelola_anggota(:'kel2', 'keluarkan', jsonb_build_object('mahasiswa_id', :'mhs_lain')) is not null as x \gset
+select pg_temp.cek(not exists (select 1 from sipintas.kk_pilihan where mahasiswa_id = :'mhs_lain'), 'anggota dikeluarkan: catatan soal pilihannya ikut dihapus');
+select sipintas.kk_kelola_anggota(:'kel2', 'tambah', '{"nim":"23/999103/TK/99103"}') is not null as x \gset
+select pg_temp.cek(pg_temp.kel_no('23/999103/TK/99103', :'per') = 2, 'anggota dikembalikan ke kelompok 2');
+-- final: skor lengkap wajib, soal pilihan tetap opsional
+select pg_temp.sebagai(pg_temp.email('DYN'));
+select jsonb_object_agg(a.mahasiswa_id, (select jsonb_object_agg(b.id, 70 + b.no) from sipintas.kk_butir b where b.komponen_id = :komp_pt)) as skor_pt
+  from sipintas.kk_anggota a where a.kelompok_id = :'kel1' \gset
+select (sipintas.kk_kirim_nilai(:'pen_pt', :'skor_pt'::jsonb, true) ->> 'status') = 'final' as ok_pt \gset
+select pg_temp.cek(:'ok_pt'::boolean and (select count(*) from sipintas.kk_pilihan where penilaian_id = :'pen_pt') = 2,
+   'Pre-test final dengan soal pilihan hanya tercatat untuk 1 dari 3 mahasiswa (opsional)');
+select pg_temp.harus_gagal(format($$select sipintas.kk_kirim_nilai(%L, '{}'::jsonb, false, null, jsonb_build_object(%L, jsonb_build_object(%s, 'd')))$$, :'pen_pt', :'m1', :bt2),
+   'ubah soal pilihan setelah nilai final');
+select pg_temp.sebagai('sigitm@ugm.ac.id');
+
 -- ---------- 5. Dosen lain tidak bisa mengirim / melihat ----------
 select pg_temp.sebagai(pg_temp.email('LSH'));
 select pg_temp.harus_gagal(format($$select sipintas.kk_kirim_nilai(%L, '{}'::jsonb)$$, :'pen_s1'), 'LSH mengirim nilai shift 1 milik DAT');

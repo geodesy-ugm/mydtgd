@@ -173,22 +173,28 @@
       const modeAdmin = !milikSaya;
       if (modeAdmin && !isAdmin && !F().isPantau) return halamanError("Tidak diizinkan", "Anda bukan penilai kelompok ini.");
       const [butir, anggota, nilai, periode] = await Promise.all([
-        q(SP().from("kk_butir").select("id,no,pi,clo,uraian,rubrik,bobot").eq("komponen_id", pen.komponen_id).order("no")),
+        q(SP().from("kk_butir").select("id,no,pi,clo,uraian,rubrik,bobot,pilihan").eq("komponen_id", pen.komponen_id).order("no")),
         q(SP().from("v_kk_anggota").select("mahasiswa_id,nim,nama,status,urutan").eq("kelompok_id", pen.kelompok_id).order("urutan")),
         q(SP().from("kk_nilai").select("mahasiswa_id,butir_id,skor").eq("penilaian_id", penilaianId)),
         q(SP().from("kk_periode").select("id,nama,dikunci").eq("id", pen.periode_id).single()),
       ]);
+      // soal pilihan (mis. Pre-test Alat: a/b/c/d) — opsional, dicatat per mahasiswa per butir
+      const butirPilihan = butir.filter((b) => Array.isArray(b.pilihan) && b.pilihan.length);
+      const pilihanLama = butirPilihan.length
+        ? await q(SP().from("kk_pilihan").select("mahasiswa_id,butir_id,kode").eq("penilaian_id", penilaianId)) : [];
       const komp = (await q(SP().from("v_kk_komponen").select("bobot,petunjuk,nama").eq("id", pen.komponen_id)))[0] || {};
       const bisaUbah = !periode.dikunci && !pen.dikunci && (milikSaya ? pen.dibuka : isAdmin);
       const kembaliKe = modeAdmin ? KR("/admin") : KR();
-      const lama = {};
+      const lama = {}, lamaPilihan = {};
       nilai.forEach((n) => { lama[n.mahasiswa_id + "|" + n.butir_id] = n.skor; });
+      pilihanLama.forEach((x) => { lamaPilihan[x.mahasiswa_id + "|" + x.butir_id] = x.kode; });
       const aktif = anggota.filter((a) => a.status === "aktif");
       const sumBobot = butir.reduce((a, b) => a + Number(b.bobot), 0);
       dirty = false;
 
       // --- matriks: baris = butir, kolom = mahasiswa
       const inp = {};       // `${mhs}|${butir}` → input
+      const selPilihan = {}; // `${mhs}|${butir}` → <select> soal pilihan
       const kolNilai = {}, kolKontrib = {};
       const thMhs = anggota.map((a, i) => h("th", { class: "kk-mhs" + (a.status !== "aktif" ? " mundur" : ""), scope: "col" },
         h("span", { class: "kk-idx", text: `Mhs ${i + 1}` }), h("b", { text: a.nama }), h("small", { text: a.nim + (a.status !== "aktif" ? " · mundur" : "") })));
@@ -202,7 +208,13 @@
             value: lama[k] ?? "", readOnly: !bisaUbah, "aria-label": `Skor ${b.pi || "butir " + b.no} untuk ${a.nama}`,
             on: { input: () => { dirty = true; hitung(); }, keydown: (e) => pindahFokus(e, b, a) } });
           inp[k] = el;
-          return h("td", { class: "kk-cell" }, el);
+          if (!Array.isArray(b.pilihan) || !b.pilihan.length) return h("td", { class: "kk-cell" }, el);
+          const sp = h("select", { class: "input kk-soal", disabled: !bisaUbah, "aria-label": `Soal pilihan ${b.no - butirPilihan[0].no + 1} untuk ${a.nama}`,
+            title: "Soal pilihan yang diujikan (opsional)", on: { change: () => { dirty = true; segarkanPilihan(); } } },
+            h("option", { value: "", text: "— soal —" }),
+            b.pilihan.map((o) => h("option", { value: o.kode, text: `${o.kode}) ${o.singkat || o.label}`, title: o.label, selected: lamaPilihan[k] === o.kode })));
+          selPilihan[k] = sp;
+          return h("td", { class: "kk-cell kk-cell-soal" }, sp, el);
         });
         const samakan = bisaUbah && aktif.length > 1 ? h("button", { type: "button", class: "btn btn-ghost btn-sm kk-same", title: "Salin skor mahasiswa pertama ke semua anggota",
           text: "Samakan", on: { click: () => {
@@ -215,6 +227,7 @@
             h("div", { class: "kk-butir-head" }, b.pi ? h("span", { class: "badge", text: b.pi }) : h("span", { class: "badge dim", text: "#" + b.no }),
               h("span", { class: "muted small", text: `bobot ${Number(b.bobot)}` }), samakan),
             h("div", { class: "kk-uraian", text: b.uraian }),
+            Array.isArray(b.pilihan) && b.pilihan.length ? h("div", { class: "muted small", text: `Catat soal (${b.pilihan.map((o) => o.kode).join("/")}) di kolom tiap mahasiswa — opsional.` }) : null,
             b.clo ? h("div", { class: "muted small", text: b.clo }) : null, rub),
           sel);
       });
@@ -223,6 +236,47 @@
       const kakiKontrib = h("tr", { class: "kk-foot" }, h("th", { scope: "row", text: `Kontribusi ke nilai akhir (bobot ${Number(komp.bobot || 0)}%)` }),
         anggota.map((a) => { const el = h("span", { text: "—" }); kolKontrib[a.mahasiswa_id] = el; return h("td", { class: "num small" }, el); }));
       const terisiEl = h("b", { text: "—" });
+
+      // --- panel soal pilihan: daftar soal + berapa mahasiswa yang sudah diuji dengan tiap soal
+      const daftarSoal = butirPilihan.length ? butirPilihan[0].pilihan : [];
+      const hitungSoal = {};
+      const panelSoal = butirPilihan.length ? h("section", { class: "kk-soal-panel", "aria-label": "Soal pilihan" },
+        h("div", { class: "kk-soal-judul" }, h("b", { text: `Soal pilihan — penguji menentukan ${butirPilihan.length} soal berbeda untuk setiap mahasiswa` }),
+          h("span", { class: "muted small", text: "Mencatat soal di kolom tiap mahasiswa bersifat opsional; yang wajib tetap skornya." })),
+        h("ol", { class: "kk-soal-daftar" }, daftarSoal.map((o) => {
+          const n = h("span", { class: "kk-soal-n" });
+          hitungSoal[o.kode] = n;
+          return h("li", { "data-kode": o.kode }, h("span", { class: "kk-soal-kode", text: o.kode }), h("span", { class: "kk-soal-label", text: o.label }), n);
+        })),
+        h("p", { class: "kk-soal-ringkas small" })) : null;
+      function segarkanPilihan() {
+        if (!butirPilihan.length) return;
+        const jumlah = {}, dicatat = new Set();
+        aktif.forEach((a) => {
+          const dipakai = butirPilihan.map((b) => selPilihan[a.mahasiswa_id + "|" + b.id].value).filter(Boolean);
+          dipakai.forEach((kd) => { jumlah[kd] = (jumlah[kd] || 0) + 1; dicatat.add(a.mahasiswa_id); });
+          butirPilihan.forEach((b) => {   // satu mahasiswa tidak boleh mendapat soal yang sama dua kali
+            const sel = selPilihan[a.mahasiswa_id + "|" + b.id];
+            [...sel.options].forEach((op) => { op.disabled = !!op.value && op.value !== sel.value && dipakai.includes(op.value); });
+          });
+        });
+        const belum = daftarSoal.filter((o) => !jumlah[o.kode]).map((o) => o.kode);
+        daftarSoal.forEach((o) => {
+          const n = jumlah[o.kode] || 0;
+          hitungSoal[o.kode].textContent = n ? `diujikan ke ${n} mhs` : "belum diujikan";
+          hitungSoal[o.kode].className = "kk-soal-n " + (n ? "ok" : "belum");
+          hitungSoal[o.kode].parentElement.classList.toggle("belum", !n);
+        });
+        panelSoal.querySelector(".kk-soal-ringkas").textContent = !dicatat.size
+          ? "Belum ada soal pilihan yang dicatat di kelompok ini."
+          : `Dicatat untuk ${dicatat.size} dari ${aktif.length} mahasiswa aktif.` + (belum.length ? ` Belum diujikan di kelompok ini: ${belum.join(", ")}.` : " Semua soal pilihan sudah diujikan.");
+      }
+      function bacaPilihan() {
+        if (!butirPilihan.length) return null;
+        const out = {};
+        aktif.forEach((a) => { out[a.mahasiswa_id] = Object.fromEntries(butirPilihan.map((b) => [b.id, selPilihan[a.mahasiswa_id + "|" + b.id].value || null])); });
+        return out;
+      }
 
       function pindahFokus(e, b, a) {
         if (e.key !== "Enter") return;
@@ -258,9 +312,11 @@
       const fTanggal = h("input", { class: "input", type: "date", value: pen.tanggal || "", readOnly: !bisaUbah, style: { maxWidth: "200px" } });
       async function kirim(final) {
         const r = hitung();
+        const pilihan = bacaPilihan();
+        const adaPilihan = pilihan && Object.values(pilihan).some((m) => Object.values(m).some(Boolean));
         if (r.salah) return toast("Ada skor di luar 0–100. Perbaiki kotak yang berwarna merah.", "bad");
         if (final && r.terisi < r.total) return toast(`Masih ada ${r.total - r.terisi} skor kosong. Lengkapi semua butir untuk semua anggota.`, "bad");
-        if (!final && r.terisi === 0 && !nilai.length) return toast("Belum ada skor yang diisi.");
+        if (!final && r.terisi === 0 && !nilai.length && !adaPilihan && !pilihanLama.length) return toast("Belum ada skor yang diisi.");
         if (final) {
           const ok = await dialog({ title: "Kirim & kunci nilai kelompok?",
             body: `Nilai ${pen.komponen_nama} untuk Kelompok ${pen.kelompok_no} (${aktif.length} mahasiswa) akan dikirim dan dikunci. Perubahan setelah ini memerlukan bantuan admin.`,
@@ -269,7 +325,9 @@
         }
         try {
           btns.forEach((b) => (b.disabled = true));
-          await q(SP().rpc("kk_kirim_nilai", { p_penilaian_id: penilaianId, p_skor: r.skor, p_final: final, p_tanggal: fTanggal.value || null }));
+          const arg = { p_penilaian_id: penilaianId, p_skor: r.skor, p_final: final, p_tanggal: fTanggal.value || null };
+          if (pilihan) arg.p_pilihan = pilihan;
+          await q(SP().rpc("kk_kirim_nilai", arg));
           dirty = false;
           toast(final ? "Nilai kelompok terkirim dan dikunci." : "Draf tersimpan.", "ok");
           if (final) location.hash = kembaliKe; else viewNilai(penilaianId);
@@ -307,6 +365,7 @@
             komp.petunjuk ? h("dt", { text: "Petunjuk" }) : null,
             komp.petunjuk ? h("dd", null, h("details", { class: "kk-rubrik", open: window.innerWidth > 760 }, h("summary", { text: "Tampilkan petunjuk" }), h("p", { text: komp.petunjuk }))) : null)),
         h("div", { style: { marginTop: "16px" } }, status, catatan),
+        panelSoal,
         bisaUbah ? h("p", { class: "muted small", style: { margin: "0 0 8px" }, text: "Tips: Enter pindah ke butir berikutnya; tombol “Samakan” menyalin skor ke semua anggota pada baris itu." }) : null,
         h("div", { class: "table-wrap kk-wrap" }, h("table", { class: "kk-matrix" },
           h("thead", null, h("tr", null, h("th", { class: "kk-butir", scope: "col", text: "Butir penilaian" }), thMhs)),
@@ -317,6 +376,7 @@
           h("span", { class: "total" }, "Skor terisi:", terisiEl),
           h("div", { class: "actions" }, btnCetak, bisaUbah ? btnDraf : null, bisaUbah ? btnKirim : null)));
       hitung();
+      segarkanPilihan();
     }
 
     /* ================================================================ REKAP */
@@ -1229,6 +1289,66 @@
       }));
     }
     function muatGeo() { return (janjiGeo ||= import(VENDOR("geo-bundle-1.min.js")).catch((e) => { janjiGeo = null; throw e; })); }
+    let janjiTulis = null;   // penulis GeoParquet: dimuat hanya saat admin mengunduh .parquet
+    function muatTulis() { return (janjiTulis ||= import(VENDOR("geo-tulis-1.min.js")).catch((e) => { janjiTulis = null; throw e; })); }
+
+    /**
+     * Unduh satu set lokasi tersimpan sebagai GeoJSON atau GeoParquet (untuk disunting di QGIS lalu diunggah lagi).
+     * Atribut: id, lokasi, luas (hektare), kelompok (nomor kelompok periode ini bila set sedang dipakai).
+     * GeoJSON boleh dalam WGS 84 atau CRS proyeksi (mis. UTM 49S); GeoParquet selalu WGS 84 (OGC:CRS84).
+     */
+    async function unduhLokasi(set, format, crs, kelByLok) {
+      const rows = (await q(SP().from("kk_lokasi").select("id,fid,kode,luas,geom").eq("set_id", set.id))).sort((x, y) => urutKode(x.kode, y.kode));
+      if (!rows.length) throw new Error("Set ini tidak berisi poligon.");
+      const proyeksi = format === "geojson" && crs && crs !== "4326";
+      let ubah = (c) => [Math.round(c[0] * 1e7) / 1e7, Math.round(c[1] * 1e7) / 1e7];
+      if (proyeksi) {
+        const def = defProj(crs);
+        if (!def) throw new Error(`CRS EPSG:${crs} belum didukung.`);
+        const pj = (await muatGeo()).proj4("EPSG:4326", def);
+        ubah = (c) => pj.forward([Number(c[0]), Number(c[1])]).map((v) => Math.round(v * 1000) / 1000);
+      }
+      const fitur = rows.map((l) => ({
+        type: "Feature",
+        properties: { id: l.fid, lokasi: l.kode, luas: l.luas === null || l.luas === undefined ? null : Math.round(Number(l.luas) / 100) / 100,
+          kelompok: kelByLok && kelByLok[l.id] ? kelByLok[l.id].no : null },
+        geometry: petaKoordinat(l.geom, ubah),
+      }));
+      const dasar = (set.nama || "lokasi-kk").replace(/[\\/:*?"<>|]+/g, "-").trim();
+      const akhiran = proyeksi ? `EPSG${crs}` : "WGS84";
+      let blob, nama;
+      if (format === "parquet") {
+        const T = await muatTulis();
+        const tipe = [...new Set(fitur.map((f) => f.geometry.type))];
+        const bbox = [Infinity, Infinity, -Infinity, -Infinity];
+        const jelajah = (c) => { if (Array.isArray(c[0])) c.forEach(jelajah); else { bbox[0] = Math.min(bbox[0], c[0]); bbox[1] = Math.min(bbox[1], c[1]); bbox[2] = Math.max(bbox[2], c[0]); bbox[3] = Math.max(bbox[3], c[1]); } };
+        fitur.forEach((f) => jelajah(f.geometry.coordinates));
+        const geo = { version: "1.1.0", primary_column: "geometry",
+          columns: { geometry: { encoding: "WKB", geometry_types: tipe, bbox } } };   // tanpa "crs" = OGC:CRS84 (WGS 84 lon/lat)
+        const buf = T.parquetWriteBuffer({
+          columnData: [
+            { name: "id", data: fitur.map((f) => f.properties.id), type: "INT32" },
+            { name: "lokasi", data: fitur.map((f) => f.properties.lokasi), type: "STRING" },
+            { name: "luas", data: fitur.map((f) => f.properties.luas), type: "DOUBLE" },
+            { name: "kelompok", data: fitur.map((f) => f.properties.kelompok), type: "INT32" },
+            { name: "geometry", data: fitur.map((f) => T.geojsonToWkb(f.geometry)), type: "BYTE_ARRAY" },
+          ],
+          kvMetadata: [{ key: "geo", value: JSON.stringify(geo) }],
+        });
+        blob = new Blob([buf], { type: "application/vnd.apache.parquet" });
+        nama = `${dasar}_${akhiran}.parquet`;
+      } else {
+        const gj = { type: "FeatureCollection", name: dasar };
+        if (proyeksi) gj.crs = { type: "name", properties: { name: `urn:ogc:def:crs:EPSG::${crs}` } };
+        gj.features = fitur;
+        blob = new Blob([JSON.stringify(gj)], { type: "application/geo+json" });
+        nama = `${dasar}_${akhiran}.geojson`;
+      }
+      const a = h("a", { href: URL.createObjectURL(blob), download: nama });
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      return { nama, jumlah: fitur.length };
+    }
 
     function petaDasar(L, el) {
       const osm = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" });
@@ -1508,6 +1628,48 @@
           onUbah && onUbah();
         } catch (e) { toast(pesanError(e), "bad"); btnSimpanSet.disabled = false; }
       });
+      // ---- unduh set tersimpan (GeoJSON / GeoParquet) → sunting di QGIS → unggah lagi sebagai set baru
+      const crsAsal = (x) => (x && kodeEpsg(x.crs_asal)) || "4326";
+      const uSet = h("select", { class: "input", "aria-label": "Set lokasi yang diunduh" },
+        sets.map((x) => h("option", { value: x.id, selected: setAktif ? x.id === setAktif.id : false, text: `${x.nama}${setAktif && x.id === setAktif.id ? " (dipakai periode ini)" : ""}` })));
+      const uFormat = h("select", { class: "input", "aria-label": "Format unduhan" },
+        [["geojson", "GeoJSON (.geojson)"], ["parquet", "GeoParquet (.parquet)"]].map(([v, t]) => h("option", { value: v, text: t })));
+      const uCrs = h("select", { class: "input", "aria-label": "Sistem koordinat unduhan" },
+        OPSI_CRS.filter(([v]) => v !== "3857").map(([v, t]) => h("option", { value: v, text: `${t} · EPSG:${v}` })));
+      const uHint = h("span", { class: "hint" });
+      function aturUnduh() {
+        const x = sets.find((y) => y.id === uSet.value);
+        if (uFormat.value === "parquet") { uCrs.value = "4326"; uCrs.disabled = true; uHint.textContent = "GeoParquet selalu dalam WGS 84 (lon/lat)."; }
+        else {
+          uCrs.disabled = false;
+          if (!uCrs.dataset.diubah) uCrs.value = crsAsal(x);
+          uHint.textContent = crsAsal(x) !== "4326" ? `CRS asal set ini: EPSG:${crsAsal(x)}.` : "Set ini diunggah dalam WGS 84.";
+        }
+      }
+      uSet.addEventListener("change", () => { delete uCrs.dataset.diubah; aturUnduh(); });
+      uFormat.addEventListener("change", aturUnduh);
+      uCrs.addEventListener("change", () => { uCrs.dataset.diubah = "1"; });
+      const btnUnduh = h("button", { class: "btn btn-outline", type: "button", text: "Unduh", on: { click: async (e) => {
+        const x = sets.find((y) => y.id === uSet.value);
+        if (!x) return toast("Pilih set lokasi.", "bad");
+        const b = e.currentTarget; b.disabled = true;
+        try {
+          const r = await unduhLokasi(x, uFormat.value, uCrs.value, setAktif && x.id === setAktif.id ? kelByLok : null);
+          toast(`${r.jumlah} poligon diunduh: ${r.nama}`, "ok");
+        } catch (err) { toast(pesanError(err), "bad"); }
+        b.disabled = false;
+      } } });
+      const kartuUnduh = sets.length ? h("details", { class: "card kk-unduh" },
+        h("summary", null, h("b", { text: "Unduh set lokasi (GeoJSON / GeoParquet)" })),
+        h("p", { class: "muted small", style: { margin: "10px 0 0" },
+          text: "Untuk perbaikan poligon: unduh, sunting di QGIS, lalu unggah lagi sebagai set baru. Kelompok otomatis terhubung lagi berdasarkan kode lokasi. Atribut: id, lokasi, luas (hektare), kelompok." }),
+        h("div", { class: "form-grid", style: { marginTop: "12px" } },
+          h("div", { class: "field" }, h("label", { text: "Set lokasi" }), uSet),
+          h("div", { class: "field" }, h("label", { text: "Format" }), uFormat),
+          h("div", { class: "field" }, h("label", { text: "Sistem koordinat" }), uCrs, uHint)),
+        h("div", { class: "actions end", style: { marginTop: "12px" } }, btnUnduh)) : null;
+      aturUnduh();
+
       const kartuUnggah = beku ? null : h("details", { class: "card kk-unggah", open: !setAktif },
         h("summary", null, h("b", { text: "Unggah set lokasi baru (GeoJSON / GeoParquet)" })),
         h("div", { class: "form-grid", style: { marginTop: "12px" } },
@@ -1606,7 +1768,7 @@
       gambarUlang(); isiDaftar();
       const semua = L.featureGroup(Object.values(lapis));
       setTimeout(() => { peta.invalidateSize(); if (lokasi.length) peta.fitBounds(semua.getBounds(), { padding: [20, 20] }); }, 60);
-      return h("div", null, kartuSet, kartuKoreksi, kartuUnggah,
+      return h("div", null, kartuSet, kartuKoreksi, kartuUnggah, kartuUnduh,
         h("div", { class: "kk-lokasi-layout" }, h("div", null, petaEl,
           h("p", { class: "muted small", style: { marginTop: "6px" }, text: "Klik poligon untuk menetapkan kelompok. Hijau = sudah dipakai, kuning putus-putus = belum." })), daftar));
     }

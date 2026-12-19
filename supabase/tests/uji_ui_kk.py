@@ -3,7 +3,9 @@ Alur: dosen (BKC) melengkapi draf shift 3 kelompok 19 → admin KK (sigitm@) mel
 unggah CSV kelompok (pemisah ;) dengan pratinjau galat lalu simpan, membuka komponen, impor eLOK (tempel CSV) →
 dosen DAT menilai kelompok baru (Samakan, draf, kirim) → admin buka kunci → pemantau (herisutanta@) rekap & progres →
 tampilan ponsel → batas akses (admin skripsi, mahasiswa).
-Jalankan: DB "t" = tests/uji_kk_db.sh tanpa 04 (atau uji_lokal_db.sh + KK), emulator: python3 tests/pgrest_mini.py web 8787.
+Jalankan: DB "t" = tests/db_semua.sh (semua migrasi, tanpa uji 04), web = tests/siapkan_web_uji.sh /home/claude/web,
+emulator: python3 tests/pgrest_mini.py /home/claude/web 8787. Berkas uji lokasi: GEO (lokasi_utm49s/ha/ganda .geojson, .parquet).
+19 Des 2026: + soal pilihan Pre-test (DYN) dan unduh set lokasi GeoJSON/GeoParquet (diunggah ulang).
 """
 import base64, json, os, uuid
 import psycopg2
@@ -273,6 +275,49 @@ with sync_playwright() as pw:
     cek(db("select string_agg(no || ':' || lokasi, ',' order by no) from sipintas.kk_kelompok k join sipintas.kk_periode p on p.id = k.periode_id where p.kode = '2026/2027'")[0][0] == "1:C,2:B",
         "DB: lokasi kelompok 1 = C, 2 = B")
 
+    # ---- unduh set lokasi (GeoJSON CRS asal / GeoParquet WGS84) → bisa diunggah lagi
+    a.click(".tabs button:has-text('Lokasi')"); a.wait_for_selector(".kk-unduh")
+    a.locator(".kk-unduh summary").click()
+    cek(a.locator("select[aria-label='Sistem koordinat unduhan']").input_value() == "32749", "unduh: CRS default = CRS asal set (UTM 49S)")
+    with a.expect_download() as dl_info:
+        a.locator(".kk-unduh button:has-text('Unduh')").click()
+    f_gj = "/tmp/unduh_lokasi.geojson"; dl_info.value.save_as(f_gj); toast(a)
+    gj = json.load(open(f_gj))
+    asli = json.load(open(GEO + "lokasi_utm49s.geojson"))
+    fa = [f for f in gj["features"] if f["properties"]["lokasi"] == "A"][0]
+    oa = [f for f in asli["features"] if f["properties"]["lokasi"] == "A"][0]
+    c1, c0 = fa["geometry"]["coordinates"][0][0], oa["geometry"]["coordinates"][0][0]
+    while isinstance(c1[0], list): c1 = c1[0]
+    while isinstance(c0[0], list): c0 = c0[0]
+    kel_c = [f for f in gj["features"] if f["properties"]["lokasi"] == "C"][0]["properties"]["kelompok"]
+    cek(len(gj["features"]) == 30 and gj["crs"]["properties"]["name"].endswith("EPSG::32749") and gj["features"][0]["properties"]["lokasi"] == "A"
+        and fa["properties"]["luas"] == 2.89 and kel_c == 1 and abs(c1[0] - c0[0]) < 0.05 and abs(c1[1] - c0[1]) < 0.05,
+        f"GeoJSON UTM 49S: 30 poligon urut A…, luas 2,89 ha, kelompok C = 1, koordinat sama dengan file asli (selisih {abs(c1[0]-c0[0]):.3f} m)")
+    a.select_option("select[aria-label='Format unduhan']", "parquet")
+    cek(a.locator("select[aria-label='Sistem koordinat unduhan']").is_disabled(), "GeoParquet: CRS dikunci WGS 84")
+    with a.expect_download() as dl_info:
+        a.locator(".kk-unduh button:has-text('Unduh')").click()
+    f_pq = "/tmp/unduh_lokasi.parquet"; dl_info.value.save_as(f_pq); toast(a)
+    try:
+        import geopandas as gpd
+        gdf = gpd.read_parquet(f_pq)
+        luas_utm = gdf.to_crs(32749).area.iloc[0] / 10000
+        cek(len(gdf) == 30 and gdf.crs is not None and gdf.crs.is_geographic and gdf.crs.equals("OGC:CRS84") and list(gdf.columns[:4]) == ["id", "lokasi", "luas", "kelompok"]
+            and abs(luas_utm - 2.89) < 0.01, f"GeoParquet terbaca geopandas: 30 baris, WGS 84, luas geometri {luas_utm:.3f} ha")
+    except ImportError:
+        cek(os.path.getsize(f_pq) > 1000, "GeoParquet terunduh")
+    # unggah ulang hasil unduhan (alur QGIS) → terbaca: 30 poligon, luas hektare
+    a.evaluate("document.querySelector('.kk-unggah').open = true")
+    for f_up, cek_crs in ((f_gj, "EPSG:32749"), (f_pq, "WGS 84")):
+        a.locator(".kk-unggah input[type=file]").set_input_files(f_up)
+        a.wait_for_function("document.querySelector('.kk-unggah .notice') && /30 poligon/.test(document.querySelector('.kk-unggah .notice').innerText) && document.querySelector('.kk-lokasi-tabel')")
+        a.wait_for_timeout(500)
+        teks = a.locator(".kk-unggah").inner_text()
+        b1 = a.locator(".kk-lokasi-tabel tbody tr").first.locator("td").all_inner_texts()
+        cek(cek_crs in teks and "hektare" in teks and b1[:4] == ["0", "A", "2,89", "28.900"], f"unggah ulang {os.path.basename(f_up)}: 30 poligon, {cek_crs}, luas ha terdeteksi")
+    shot(a, "08c_unduh_lokasi")
+    a.locator(".kk-unggah button:has-text('Hapus')").first.click() if a.locator(".kk-unggah button:has-text('Hapus')").count() else None
+
     # komponen dibuka
     a.click(".tabs button:has-text('Komponen')"); a.wait_for_selector(".kk-switch")
     for i in range(a.locator(".kk-switch input").count()):
@@ -322,6 +367,41 @@ with sync_playwright() as pw:
     cek(nilai is not None, f"nilai shift 1 mahasiswa ke-3 = {nilai}")
     t.goto(BASE + "#/kk/admin"); ready(t)
     cek("Tidak diizinkan" in t.locator("#app").inner_text(), "dosen biasa ditolak di halaman admin KK")
+
+    # ---------- 3b. Penguji Pre-test (DYN): soal pilihan a-d per mahasiswa (opsional)
+    em_dyn, nm_dyn = db("select o.email, o.nama from core.dosen d join core.orang o on o.id = d.orang_id where d.kode_dosen = 'DYN'")[0]
+    pt = page_as(br, em_dyn, nm_dyn)
+    pen_pt = db("select v.id from sipintas.v_kk_penilaian v join sipintas.kk_periode p on p.id = v.periode_id where p.kode = '2026/2027' and v.kelompok_no = 1 and v.komponen_kode = 'pretest'")[0][0]
+    pt.goto(BASE + f"#/kk/nilai/{pen_pt}"); ready(pt)
+    pt.wait_for_selector(".kk-soal-panel")
+    panel = pt.locator(".kk-soal-panel")
+    cek(panel.locator(".kk-soal-daftar li").count() == 4 and panel.locator(".kk-soal-daftar li.belum").count() == 4
+        and "Setting satuan dan setting pengukuran" in panel.inner_text() and "Belum ada soal pilihan yang dicatat" in panel.inner_text(),
+        "panel soal pilihan: 4 soal (a-d) tampil, semua belum diujikan")
+    sel = pt.locator("select.kk-soal")
+    cek(sel.count() == 6, "pilihan soal di butir 2 & 3 untuk 3 mahasiswa (6 kotak pilihan)")
+    sel.nth(0).select_option("a")          # mhs 1 soal 1
+    cek(sel.nth(3).locator("option[value='a']").is_disabled(), "soal a dinonaktifkan di soal 2 mahasiswa yang sama")
+    sel.nth(3).select_option("c")          # mhs 1 soal 2 (baris butir 3, kolom mhs 1)
+    sel.nth(1).select_option("b")          # mhs 2 soal 1
+    teks = panel.inner_text()
+    cek("Belum diujikan di kelompok ini: d" in teks and "diujikan ke 1 mhs" in teks and panel.locator(".kk-soal-daftar li.belum").count() == 1,
+        "panel memperbarui: a, b, c diujikan; d belum diujikan")
+    rows = pt.locator(".kk-matrix tbody tr")
+    rows.nth(0).locator("input").first.fill("85")
+    pt.click("button:has-text('Simpan draf')")
+    cek("Draf" in toast(pt), "draf Pre-test tersimpan (skor + soal pilihan)"); ready(pt)
+    cek(db("select string_agg(m.nim || ':' || b.no || x.kode, ',' order by m.nim, b.no) from sipintas.kk_pilihan x join sipintas.kk_butir b on b.id = x.butir_id "
+           "join core.mahasiswa m on m.orang_id = x.mahasiswa_id where x.penilaian_id = %s", pen_pt)[0][0]
+        == "23/999201/TK/99201:2a,23/999201/TK/99201:3c,23/999202/TK/99202:2b", "DB: soal pilihan tersimpan per mahasiswa per butir")
+    pt.wait_for_selector("select.kk-soal")
+    cek(pt.locator("select.kk-soal").nth(3).input_value() == "c" and "Belum diujikan di kelompok ini: d" in pt.locator(".kk-soal-panel").inner_text(),
+        "setelah dimuat ulang: pilihan & ringkasan tetap")
+    shot(pt, "11b_pretest_soal_pilihan")
+    pt.locator("select.kk-soal").nth(1).select_option("")   # hapus pilihan mhs 2
+    pt.click("button:has-text('Simpan draf')"); toast(pt); ready(pt)
+    cek(db("select count(*) from sipintas.kk_pilihan where penilaian_id = %s", pen_pt)[0][0] == 2, "pilihan dikosongkan → terhapus (opsional)")
+    pt.context.close()
 
     # ---------- 4. Admin: buka kunci dari formulir
     pen = db("select v.id from sipintas.v_kk_penilaian v join sipintas.kk_periode p on p.id = v.periode_id where p.kode = '2026/2027' and v.kelompok_no = 1 and v.komponen_kode = 'shift1'")[0][0]
