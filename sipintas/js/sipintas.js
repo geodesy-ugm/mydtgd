@@ -257,7 +257,7 @@
     { id: "tesis", foto: "assets/kartu-tesis.jpeg", nama: "Tesis", ikon: "S2", accent: "#805ad5", v2: true, desc: "Seminar proposal, seminar tesis, dan naskah publikasi Magister Teknik Geomatika." },
     { id: "disertasi", foto: "assets/kartu-disertasi.jpg", nama: "Disertasi", ikon: "S3", accent: "#2c7a7b", v2: true,
       desc: "Ujian komprehensif, seminar hasil, kelayakan naskah & publikasi, ujian tertutup, naskah akhir, dan kinerja Doktor." },
-    { id: "kk", foto: "assets/kartu-kk.jpg", nama: "Kemah Kerja", ikon: "KK", accent: "#2f855a", v2: true, desc: "Pre-test alat, shift 1–3 lapangan, dan studio Kemah Kerja — dinilai per kelompok." },
+    { id: "kk", foto: "assets/kartu-kk.jpg", nama: "Kemah Kerja", ikon: "KK", accent: "#2f855a", v2: true, desc: "Tes Awal, Ujian Praktik, shift 1–3 lapangan, dan studio Kemah Kerja — dinilai per kelompok." },
     { id: "kp", foto: "assets/kartu-kp.jpeg", nama: "Kerja Praktik", ikon: "KP", accent: "#dd6b20", v2: true,
       desc: "Kerja Praktik di instansi: dosen pembimbing (60%) dan pembimbing instansi lewat Google Form (40%) — per kelompok." },
     { id: "prgg", foto: "assets/kartu-prgg.jpeg", nama: "PRGG", full: "Proyek Rekayasa Geodesi Geoinformatika", ikon: "PR", accent: "#c53030", v2: true,

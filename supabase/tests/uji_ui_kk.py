@@ -5,7 +5,7 @@ dosen DAT menilai kelompok baru (Samakan, draf, kirim) → admin buka kunci → 
 tampilan ponsel → batas akses (admin skripsi, mahasiswa).
 Jalankan: DB "t" = tests/db_semua.sh (semua migrasi, tanpa uji 04), web = tests/siapkan_web_uji.sh /home/claude/web,
 emulator: python3 tests/pgrest_mini.py /home/claude/web 8787. Berkas uji lokasi: GEO (lokasi_utm49s/ha/ganda .geojson, .parquet).
-19 Des 2026: + soal pilihan Pre-test (DYN) dan unduh set lokasi GeoJSON/GeoParquet (diunggah ulang).
+19 Des 2026: + soal pilihan Ujian Praktik/eks Pre-test (DYN) dan unduh set lokasi GeoJSON/GeoParquet (diunggah ulang).
 """
 import base64, json, os, uuid
 import psycopg2
@@ -73,7 +73,7 @@ CSV = """\ufeffkelompok;nim;nama;email
 2;23/999205/TK/99205;Uji Lima;
 """
 CSV_SALAH = CSV.replace("23/999205/TK/99205", "23-999205").replace("uji.dua@mail.ugm.ac.id", "bukan-email")
-GEO = "/home/claude/kk/geo/"
+GEO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data_geo") + "/"
 
 with sync_playwright() as pw:
     br = pw.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
@@ -145,7 +145,7 @@ with sync_playwright() as pw:
     a.click(".tabs button:has-text('Atur penilai')"); a.wait_for_selector("table.kk-penilai")
     shot(a, "08a_penilai_kosong")
     a.locator("table.kk-penilai thead input[type=checkbox]").check()
-    a.select_option(".kk-massal select >> nth=0", label="Pre-test Alat")
+    a.select_option(".kk-massal select >> nth=0", label="Ujian Praktik")
     dyn = db("select orang_id::text from core.dosen where kode_dosen = 'NRW'")[0][0]
     a.select_option(".kk-massal select >> nth=1", value=dyn)
     a.click("button:has-text('Terapkan ke kelompok tercentang')"); toast(a)
@@ -326,6 +326,8 @@ with sync_playwright() as pw:
         "5 komponen dosen dibuka dari tab Komponen")
     shot(a, "08_komponen")
     # impor eLOK (tempel)
+    cek(a.locator(".tabs button:has-text('Impor nilai (Tes Awal)')").count() == 1 and "eLOK" not in a.locator("#app").inner_text(),
+        "admin: tab 'Impor nilai (Tes Awal)', tanpa sebutan eLOK")
     a.click(".tabs button:has-text('Impor nilai')")
     a.locator("textarea.input:visible").fill("nim;skor\n23/999201/TK/99201;81,5\n23/999202/TK/99202;77\n23/999203/TK/99203;90\n23/999204/TK/99204;60\n23/999205/TK/99205;70")
     a.click("button:visible:has-text('Periksa')"); a.wait_for_selector(".kk-laporan:visible")
@@ -378,6 +380,8 @@ with sync_playwright() as pw:
     cek(panel.locator(".kk-soal-daftar li").count() == 4 and panel.locator(".kk-soal-daftar li.belum").count() == 4
         and "Setting satuan dan setting pengukuran" in panel.inner_text() and "Belum ada soal pilihan yang dicatat" in panel.inner_text(),
         "panel soal pilihan: 4 soal (a-d) tampil, semua belum diujikan")
+    teks_pt = pt.locator("#app").inner_text()
+    cek("Ujian Praktik" in teks_pt and "Pre-test" not in teks_pt, "formulir: komponen bernama Ujian Praktik (bukan Pre-test)")
     sel = pt.locator("select.kk-soal")
     cek(sel.count() == 6, "pilihan soal di butir 2 & 3 untuk 3 mahasiswa (6 kotak pilihan)")
     sel.nth(0).select_option("a")          # mhs 1 soal 1
@@ -422,6 +426,8 @@ with sync_playwright() as pw:
     cek("149" in teks, "rekap 2025/2026: 149 mahasiswa")
     shot(r, "13_rekap")
     cek("Nilai lama" not in r.locator("table.data").first.inner_text() and "Huruf lama" not in r.locator("#app").inner_text(), "rekap tanpa kolom nilai/huruf lama")
+    kepala = r.locator("table.data thead").first.inner_text().upper()   # th bergaya huruf kapital
+    cek("TES AWAL" in kepala and "UJIAN PRAKTIK" in kepala and "ELOK" not in kepala and "PRE-TEST" not in kepala, "rekap: kolom Tes Awal & Ujian Praktik" + " (" + kepala.replace(chr(10), " ").replace(chr(9), " ")[:120] + ")")
     info = r.locator(".toolbar .muted.small").first.inner_text()
     n = r.locator("table.data").first.locator("tbody tr").count()
     cek(n == 50 and info.startswith("149"), f"rekap: {info} (halaman pertama {n} baris)")

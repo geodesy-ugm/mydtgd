@@ -4,7 +4,7 @@
    * Dipanggil oleh sipintas.js (rute #/kk…) dengan objek bantu `api`
      (h, toast, dialog, tampil, pager, q, SP, flag peran, …).
    * Penilaian per KELOMPOK: satu formulir = satu kelompok × satu komponen
-     (pre-test, shift 1–3, studio), skor 0–100 per mahasiswa per butir.
+     (tes awal, ujian praktik, shift 1–3, studio), skor 0–100 per mahasiswa per butir.
    * Nilai hanya dikirim lewat RPC sipintas.kk_kirim_nilai; impor kelompok &
      nilai admin lewat RPC kk_impor_kelompok / kk_impor_nilai (pratinjau dulu).
    * Keamanan sesungguhnya ada di database (RLS + RPC); menu hanya tampilan.
@@ -19,7 +19,7 @@
     const { h, $, $$, toast, dialog, pesanError, tampil, memuat, halamanError, kepala, kembali, pager, potong, f2, bulat2, tgl, q, SP } = api;
     const KR = (p = "") => "#/kk" + p;
     const F = () => api.flags();              // { isAdmin, isPantau, isDosen, lvl, me }
-    const KOMP_SINGKAT = { elok: "eLOK", pretest: "Pre-test", shift1: "Shift 1", shift2: "Shift 2", shift3: "Shift 3", studio: "Studio" };
+    const KOMP_SINGKAT = { elok: "Tes Awal", pretest: "Ujian Praktik", shift1: "Shift 1", shift2: "Shift 2", shift3: "Shift 3", studio: "Studio" };
     const singkat = (k) => KOMP_SINGKAT[k.kode || k] || (k.nama || k);
     const STATUS = { belum: ["Belum dinilai", "bad"], draf: ["Draf tersimpan", "warn"], final: ["Nilai terkirim", "ok"] };
     const STATUS_PERIODE = { persiapan: "Persiapan", berjalan: "Berjalan", selesai: "Selesai" };
@@ -178,7 +178,7 @@
         q(SP().from("kk_nilai").select("mahasiswa_id,butir_id,skor").eq("penilaian_id", penilaianId)),
         q(SP().from("kk_periode").select("id,nama,dikunci").eq("id", pen.periode_id).single()),
       ]);
-      // soal pilihan (mis. Pre-test Alat: a/b/c/d) — opsional, dicatat per mahasiswa per butir
+      // soal pilihan (mis. Ujian Praktik: a/b/c/d) — opsional, dicatat per mahasiswa per butir
       const butirPilihan = butir.filter((b) => Array.isArray(b.pilihan) && b.pilihan.length);
       const pilihanLama = butirPilihan.length
         ? await q(SP().from("kk_pilihan").select("mahasiswa_id,butir_id,kode").eq("penilaian_id", penilaianId)) : [];
@@ -584,7 +584,7 @@
         kelompok: h("div"), upload: h("div"), penilai: h("div"), lokasi: h("div"), nilai: h("div"), komponen: h("div"),
       };
       const label = { kelompok: "Kelompok & progres", upload: "Upload kelompok (CSV)", penilai: "Atur penilai", lokasi: "Lokasi (peta)",
-        nilai: "Impor nilai (eLOK)", komponen: "Komponen & rubrik" };
+        nilai: "Impor nilai (Tes Awal)", komponen: "Komponen & rubrik" };
       const dimuat = {};
       async function buka(k) {
         fa.tab = k;
@@ -608,7 +608,7 @@
       const total = Number(komp.reduce((a, k) => a + Number(k.bobot), 0).toFixed(3));
       tampil(
         kepala("Kemah Kerja · Admin", "Kelola Kemah Kerja",
-          lvl === "superadmin" ? "Anda membuka mode admin sebagai superadmin (akses penuh)." : "Kelompok, penilai, lokasi, dan nilai eLOK — tanpa menyentuh spreadsheet.",
+          lvl === "superadmin" ? "Anda membuka mode admin sebagai superadmin (akses penuh)." : "Kelompok, penilai, lokasi, dan nilai Tes Awal — tanpa menyentuh spreadsheet.",
           h("div", { class: "actions" }, pilihPeriode(periode, aktif, viewAdmin),
             h("button", { class: "btn btn-outline", type: "button", text: "+ Periode baru", on: { click: () => periodeBaru(aktif) } }),
             aktif.dikunci ? h("button", { class: "btn btn-danger", type: "button", text: "Buka kunci periode", on: { click: () => kunciPeriode(aktif, false) } })
@@ -730,7 +730,7 @@
       isiUlang(dlg, 
         h("div", { class: "dlg-body" }, h("h2", { text: `${kp.nama} · Kelompok ${kel.no}` }),
           p ? h("p", null, badgeStatus(p.status), " ", h("span", { class: "muted small", text: `${p.jumlah_terisi}/${p.jumlah_anggota * p.jumlah_butir} skor terisi` + (p.sumber !== "sipintas" ? ` · sumber: ${p.sumber}` : "") })) : null,
-          kp.pengisi === "admin" ? h("p", { class: "muted small", text: "Komponen ini diisi admin (mis. impor nilai eLOK per NIM)." }) : null,
+          kp.pengisi === "admin" ? h("p", { class: "muted small", text: "Komponen ini diisi admin (mis. impor nilai Tes Awal per NIM)." }) : null,
           h("div", { class: "form-grid" },
             fPenilai ? h("div", { class: "field span-all" }, h("label", { text: kp.peran_penilai || "Penilai" }), fPenilai) : null,
             h("div", { class: "field" }, h("label", { text: "Tanggal penilaian" }), fTgl)),
@@ -1063,7 +1063,7 @@
         const k = komp.find((x) => x.kode === fKomp.value);
         ket.textContent = k && k.jumlah_butir > 1
           ? `Komponen ini punya ${k.jumlah_butir} butir: kolom nim lalu kolom 1, 2, … ${k.jumlah_butir} (nomor butir). Gunakan untuk memasukkan nilai dari formulir kertas.`
-          : "Kolom: nim dan skor (0–100, koma atau titik desimal). Contoh: ekspor nilai tes dari eLOK.";
+          : "Kolom: nim dan skor (0–100, koma atau titik desimal). Contoh: ekspor nilai Tes Awal (tes daring).";
       }
       fKomp.addEventListener("change", ubahKet); ubahKet();
       let payload = null;
@@ -1108,7 +1108,7 @@
             h("div", { class: "field span-all" }, h("label", { text: "…atau tempel isi CSV" }), fTeks),
             h("label", { class: "kk-check span-all" }, fFinal, " Kunci (final) kelompok yang nilainya sudah lengkap")),
           h("div", { class: "actions", style: { marginTop: "12px", justifyContent: "space-between" } },
-            h("a", { class: "btn btn-ghost btn-sm", href: "assets/template/kk_nilai_elok.csv", download: "template_nilai_elok.csv", text: "Unduh template" }),
+            h("a", { class: "btn btn-ghost btn-sm", href: "assets/template/kk_nilai_elok.csv", download: "template_nilai_tes_awal.csv", text: "Unduh template" }),
             h("div", { class: "actions" }, btnPeriksa, btnSimpan))),
         hasil);
     }
