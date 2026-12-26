@@ -375,8 +375,9 @@
 
     /* ================================================================ REKAP (RPC prgg_rekap, satu mata kuliah) */
     async function viewRekap() {
-      const { isPantau, lvl } = F();
-      if (!isPantau) return halamanError("Tidak diizinkan", "Rekap nilai hanya untuk admin dan pemantau PRGG.");
+      const { isPantau, isDosen, lvl } = F();
+      if (!isPantau && isDosen) return viewRekapSaya();      // dosen biasa: hanya kelompok yang ia bimbing/uji
+      if (!isPantau) return halamanError("Tidak diizinkan", "Rekap nilai hanya untuk dosen penilai, admin, dan pemantau PRGG.");
       memuat();
       const periode = await daftarPeriode();
       const aktif = periodeAktif(periode);
@@ -500,6 +501,190 @@
         tabs, isiNilai, isiProgres, isiCpmk);
       isiTabel();
       bukaTab(fr.tab);
+    }
+
+    /* ================================================================ REKAP DOSEN (RPC prgg_rekap_saya)
+       Dosen biasa: hanya kelompok yang ia bimbing/uji (per mata kuliah). Nilai penilai lain tampil
+       setelah final (untuk saling membandingkan); nilai akhir setelah ketiga peran final. */
+    const PERAN_URUT = ["pembimbing", "penguji1", "penguji2"];
+    const URUT_SAYA = [["tgl_desc", "Tanggal responsi terbaru"], ["tgl_asc", "Tanggal responsi terlama"],
+      ["nama", "Nama A–Z"], ["nilai", "Nilai akhir tertinggi"], ["kelompok", "Kelompok"]];
+    const peranSayaLabel = (r) => String(r.peran_saya || "").split(",").filter(Boolean).map((x) => PERAN_SINGKAT[x] || x).join(", ");
+    /** Sel nilai satu peran: angka (final / milik saya), atau status bila draf penilai lain. */
+    function selPeran(r, kode) {
+      const x = (r.komponen || {})[kode];
+      if (!x) return h("td", { class: "num muted", text: "—" });
+      const ket = `${PERAN_SINGKAT[kode]}: ${x.penilai || "belum ditugaskan"}${x.saya ? " (Anda)" : ""}`;
+      if (x.nilai !== null && x.nilai !== undefined) {
+        const draf = !x.final;
+        return h("td", { class: "num" + (draf ? " kk-draf" : "") + (x.saya ? " prgg-saya" : ""),
+          title: ket + (draf ? " · draf, belum dikirim" : x.terisi < x.jumlah_butir ? " · belum lengkap" : " · final"),
+          text: f2(x.nilai) + (draf ? "*" : "") });
+      }
+      const t = x.status === "draf" ? "draf" : "—";
+      return h("td", { class: "num muted small", title: ket + (x.status === "draf" ? " · sedang diisi (angka tampil setelah final)" : x.status === "belum" ? " · belum dinilai" : ""), text: t });
+    }
+    const nilaiCsv = (r, kode) => { const x = (r.komponen || {})[kode]; return x && x.nilai !== null && x.nilai !== undefined ? Number(x.nilai).toFixed(2) : ""; };
+
+    async function viewRekapSaya() {
+      memuat();
+      const data = await q(SP().rpc("prgg_rekap_saya", { p_periode_id: null }));
+      const fr = stK("rekapSaya", { periode: undefined, mk: "", cari: "", kel: "", lengkap: "", peran: "", urut: "tgl_desc", page: 1, size: 50 });
+      // daftar periode (terbaru dulu) dari baris yang ada
+      const periode = [];
+      data.forEach((r) => { if (!periode.find((p) => p.id === r.periode_id)) periode.push({ id: r.periode_id, kode: r.periode_kode, nama: r.periode_nama }); });
+      periode.sort((a, b) => String(b.kode).localeCompare(String(a.kode)));
+      if (fr.periode === undefined || (fr.periode && !periode.some((p) => p.id === fr.periode))) fr.periode = periode[0] ? periode[0].id : "";
+      const multiPeriode = () => !fr.periode && periode.length > 1;
+
+      const tbody = h("tbody"), thead = h("thead"), pagerBox = h("div"), info = h("span", { class: "muted small" }), statsBox = h("div");
+      const selKel = h("select", { class: "input", "aria-label": "Kelompok", on: { change: (e) => { fr.kel = e.target.value; reset(); } } });
+      const selMk = h("select", { class: "input", "aria-label": "Mata kuliah", on: { change: (e) => { fr.mk = e.target.value; fr.kel = ""; isiOpsi(); reset(); } } });
+      const dasar = () => data.filter((r) => (!fr.periode || r.periode_id === fr.periode) && (!fr.mk || r.mk_nama === fr.mk));
+      function isiOpsi() {
+        const perRows = data.filter((r) => !fr.periode || r.periode_id === fr.periode);
+        const mks = [];
+        perRows.forEach((r) => { if (!mks.find((m) => m.nama === r.mk_nama)) mks.push({ nama: r.mk_nama, urutan: r.mk_urutan }); });
+        mks.sort((a, b) => a.urutan - b.urutan || a.nama.localeCompare(b.nama));
+        if (fr.mk && !mks.some((m) => m.nama === fr.mk)) fr.mk = "";
+        isiUlang(selMk, h("option", { value: "", text: "Semua mata kuliah" }), mks.map((m) => h("option", { value: m.nama, text: m.nama, selected: fr.mk === m.nama })));
+        const kel = [];
+        dasar().forEach((r) => { if (!kel.find((k) => k.id === r.kelompok_id)) kel.push({ id: r.kelompok_id, no: r.kelompok_no, per: r.periode_kode }); });
+        kel.sort((a, b) => String(b.per).localeCompare(String(a.per)) || a.no - b.no);
+        if (fr.kel && !kel.some((k) => k.id === fr.kel)) fr.kel = "";
+        isiUlang(selKel, h("option", { value: "", text: "Semua kelompok" }),
+          kel.map((k) => h("option", { value: k.id, text: (multiPeriode() ? k.per + " · " : "") + "Kelompok " + k.no, selected: fr.kel === k.id })));
+      }
+      function saring() {
+        const c = fr.cari.trim().toLowerCase();
+        const rows = dasar().filter((r) => (!c || [r.nama, r.nim, r.judul, r.pembimbing_nama, r.pembimbing_kode, r.mk_nama, r.periode_kode,
+            "kelompok " + r.kelompok_no, r.tanggal, r.tanggal ? tgl(r.tanggal) : ""].some((x) => String(x || "").toLowerCase().includes(c)))
+          && (!fr.kel || r.kelompok_id === fr.kel)
+          && (!fr.lengkap || (fr.lengkap === "ya" ? r.nilai_akhir !== null : r.nilai_akhir === null))
+          && (!fr.peran || String(r.peran_saya || "").split(",").some((p) => fr.peran === "pembimbing" ? p === "pembimbing" : p.startsWith("penguji"))));
+        const nama = (a, b) => String(a.nama).localeCompare(String(b.nama), "id");
+        const kel = (a, b) => String(b.periode_kode).localeCompare(String(a.periode_kode)) || a.kelompok_no - b.kelompok_no || a.mk_urutan - b.mk_urutan || nama(a, b);
+        const tglCmp = (desc) => (a, b) => {
+          if (!a.tanggal && !b.tanggal) return kel(a, b);
+          if (!a.tanggal) return 1;
+          if (!b.tanggal) return -1;
+          return (desc ? b.tanggal.localeCompare(a.tanggal) : a.tanggal.localeCompare(b.tanggal)) || kel(a, b);
+        };
+        if (fr.urut === "tgl_desc") rows.sort(tglCmp(true));
+        else if (fr.urut === "tgl_asc") rows.sort(tglCmp(false));
+        else if (fr.urut === "nama") rows.sort((a, b) => nama(a, b) || a.mk_urutan - b.mk_urutan);
+        else if (fr.urut === "nilai") rows.sort((a, b) => (b.nilai_akhir ?? -1) - (a.nilai_akhir ?? -1) || nama(a, b));
+        else rows.sort(kel);
+        return rows;
+      }
+      function isiStat() {
+        const rows = dasar();
+        const huruf = {};
+        rows.forEach((r) => { if (r.huruf) huruf[r.huruf] = (huruf[r.huruf] || 0) + 1; });
+        isiUlang(statsBox, h("div", { class: "stats" },
+          h("div", { class: "stat" }, h("b", { text: new Set(rows.map((r) => r.mahasiswa_id)).size }), h("span", { text: "Mahasiswa" })),
+          h("div", { class: "stat" }, h("b", { text: new Set(rows.map((r) => r.kelompok_id)).size }), h("span", { text: "Kelompok" })),
+          h("div", { class: "stat" }, h("b", { text: rows.filter((r) => r.nilai_akhir !== null).length }), h("span", { text: "Nilai akhir lengkap" })),
+          h("div", { class: "stat warn" }, h("b", { text: rows.filter((r) => r.nilai_akhir === null && r.status === "aktif").length }), h("span", { text: "Belum lengkap" })),
+          Object.entries(huruf).sort().map(([k, n]) => h("div", { class: "stat" }, h("b", { text: n }), h("span", { text: "Huruf " + k })))));
+      }
+      function isiTabel() {
+        const rows = saring(), mp = multiPeriode();
+        const mkSatu = new Set(dasar().map((r) => r.mk_nama)).size <= 1;   // satu mata kuliah → kolom MK disembunyikan (nama MK ada di filter)
+        const mkNama = mkSatu && dasar()[0] ? dasar()[0].mk_nama + " · " : "";
+        info.textContent = `${mkNama}${rows.length} dari ${dasar().length} baris`;
+        isiUlang(thead, h("tr", null, h("th", { text: "#" }), mp ? h("th", { text: "Periode" }) : null, mkSatu ? null : h("th", { text: "Mata Kuliah" }),
+          h("th", { class: "num", text: "Kel" }), h("th", { text: "NIM" }), h("th", { text: "Nama" }), h("th", { text: "Peran saya" }),
+          h("th", { class: "nowrap", text: "Tgl Responsi" }),
+          PERAN_URUT.map((k) => h("th", { class: "num", text: PERAN_SINGKAT[k] })),
+          h("th", { class: "num", text: "Nilai Akhir" }), h("th", { text: "Huruf" })));
+        const awal = (fr.page - 1) * fr.size;
+        isiUlang(tbody, ...(rows.length ? potong(rows, fr).map((r, i) => h("tr", { class: "click", tabindex: 0,
+            on: { click: () => detailSaya(r), keydown: (e) => e.key === "Enter" && detailSaya(r) } },
+          h("td", { class: "muted", text: awal + i + 1 }), mp ? h("td", { class: "nowrap small", text: r.periode_kode }) : null,
+          mkSatu ? null : h("td", { class: "nowrap", text: r.mk_nama }), h("td", { class: "num", text: r.kelompok_no }), h("td", { class: "nowrap", text: r.nim }),
+          h("td", { class: "kk-nama" }, h("div", { text: r.nama }), r.status !== "aktif" ? h("span", { class: "badge dim", text: "mundur" }) : null),
+          h("td", { class: "small", text: peranSayaLabel(r) }),
+          h("td", { class: "nowrap", text: r.tanggal ? tgl(r.tanggal) : "—" }),
+          PERAN_URUT.map((k) => selPeran(r, k)),
+          h("td", { class: "num", text: r.nilai_akhir === null ? "—" : f2(r.nilai_akhir) }),
+          h("td", null, r.huruf ? h("span", { class: "badge ok", text: r.huruf })
+            : h("span", { class: "badge dim", text: r.status !== "aktif" ? "Mundur" : "Belum lengkap" }))))
+          : [h("tr", null, h("td", { colspan: 13, class: "muted", text: data.length ? "Tidak ada baris yang cocok dengan pencarian/filter." : "Belum ada kelompok PRGG yang Anda bimbing atau uji." }))]));
+        isiUlang(pagerBox, pager(rows.length, fr, isiTabel, [25, 50, 100, 200]));
+      }
+      function detailSaya(r) {
+        const anggota = data.filter((x) => x.kelompok_id === r.kelompok_id && x.mk_id === r.mk_id)
+          .sort((a, b) => String(a.nama).localeCompare(String(b.nama), "id"));
+        dialog({ title: `Kelompok ${r.kelompok_no} · ${r.mk_nama}`, body: null, ok: "Tutup" });
+        const body = $("#dialog .dlg-body");
+        $("#dialog .dlg-foot .btn-outline").hidden = true;
+        $("#dialog").classList.add("wide");
+        $("#dialog").addEventListener("close", () => $("#dialog").classList.remove("wide"), { once: true });
+        const kom = r.komponen || {};
+        const ada = PERAN_URUT.filter((k) => kom[k]);
+        body.append(
+          h("p", { class: "muted", text: `${r.periode_nama || r.periode_kode}${r.judul ? " · " + r.judul : ""}${r.tanggal ? " · responsi " + tgl(r.tanggal) : ""}` }),
+          h("h4", { text: "Tim penilai" }),
+          h("div", { class: "table-wrap" }, h("table", { class: "data" },
+            h("thead", null, h("tr", null, ["Peran", "Bobot", "Penilai", "Status", "Tanggal"].map((t, i) => h("th", { class: i === 1 ? "num" : "", text: t })))),
+            h("tbody", null, ada.map((k) => {
+              const x = kom[k];
+              return h("tr", null, h("td", { text: PERAN_SINGKAT[k] + (x.saya ? " (Anda)" : "") }), h("td", { class: "num", text: x.bobot != null ? Number(x.bobot) + "%" : "—" }),
+                h("td", { class: "small", text: x.penilai || "—" }),
+                h("td", null, x.status ? badgeStatus(x.status) : h("span", { class: "badge dim", text: "Belum ditugaskan" })),
+                h("td", { class: "nowrap", text: x.tanggal ? tgl(x.tanggal) : "—" }));
+            })))),
+          h("h4", { text: "Nilai anggota" }),
+          h("div", { class: "table-wrap" }, h("table", { class: "data" },
+            h("thead", null, h("tr", null, h("th", { text: "Nama" }), h("th", { text: "NIM" }), ada.map((k) => h("th", { class: "num", text: PERAN_SINGKAT[k] })),
+              h("th", { class: "num", text: "Nilai Akhir" }), h("th", { text: "Huruf" }))),
+            h("tbody", null, anggota.map((a) => h("tr", { class: a.mahasiswa_id === r.mahasiswa_id ? "prgg-pilih" : "" },
+              h("td", null, a.nama, a.status !== "aktif" ? h("span", { class: "badge dim", style: { marginLeft: "6px" }, text: "mundur" }) : null),
+              h("td", { class: "nowrap small", text: a.nim }), ada.map((k) => selPeran(a, k)),
+              h("td", { class: "num", text: a.nilai_akhir === null ? "—" : f2(a.nilai_akhir) }),
+              h("td", null, a.huruf ? h("span", { class: "badge ok", text: a.huruf }) : "—")))))),
+          h("p", { class: "muted small", text: "Angka penilai lain tampil setelah mereka mengirim nilai final; \"draf\" = sedang diisi. Angka bertanda * = draf Anda sendiri. "
+            + "Nilai akhir muncul setelah ketiga peran final. Nilai per butir/CPMK hanya terlihat oleh penilainya masing-masing." }));
+      }
+      function csv() {
+        const rows = saring();
+        const per = fr.periode ? (periode.find((p) => p.id === fr.periode) || {}).kode || "" : "semua periode";
+        unduhCsv(`Rekap Nilai PRGG (kelompok saya) ${String(per).replace("/", "-")} ${tglLokal()}.csv`,
+          ["Periode", "Mata Kuliah", "Kelompok", "Judul", "Pembimbing", "NIM", "Nama", "Status", "Peran Saya", "Tanggal Responsi",
+            ...PERAN_URUT.map((k) => "Nilai " + PERAN_SINGKAT[k]), "Nilai Akhir", "Huruf"],
+          rows.map((r) => [r.periode_kode, r.mk_nama, r.kelompok_no, r.judul, r.pembimbing_nama, r.nim, r.nama, r.status, peranSayaLabel(r), r.tanggal || "",
+            ...PERAN_URUT.map((k) => nilaiCsv(r, k)), r.nilai_akhir ?? "", r.huruf ?? ""]));
+        toast("CSV diunduh. Nilai penilai lain yang belum final dikosongkan.", "ok");
+      }
+      const reset = () => { fr.page = 1; isiTabel(); };
+      const selPeriode = h("select", { class: "input", "aria-label": "Periode PRGG", style: { width: "auto", minWidth: "180px" },
+        on: { change: (e) => { fr.periode = e.target.value; fr.kel = ""; isiOpsi(); isiStat(); reset(); } } },
+        periode.length > 1 ? h("option", { value: "", text: "Semua periode", selected: !fr.periode }) : null,
+        periode.map((p) => h("option", { value: p.id, text: p.nama || p.kode, selected: fr.periode === p.id })));
+      selMk.addEventListener("change", () => isiStat());
+      tampil(
+        kepala("PRGG · Rekapitulasi", "Rekap Nilai PRGG — Kelompok Saya",
+          "Hanya kelompok yang Anda bimbing atau uji. Nilai penilai lain tampil setelah mereka mengirim nilai final; nilai akhir muncul setelah ketiga penilai final. Klik baris untuk rincian kelompok.",
+          h("div", { class: "actions" }, periode.length ? selPeriode : null,
+            h("button", { class: "btn btn-outline", type: "button", text: "Unduh CSV", disabled: !data.length, on: { click: csv } }))),
+        statsBox,
+        h("div", { class: "toolbar" },
+          h("input", { class: "input grow", type: "search", "aria-label": "Cari", placeholder: "Cari nama, NIM, judul, tanggal…", value: fr.cari,
+            on: { input: (e) => { fr.cari = e.target.value; reset(); } } }),
+          selMk, selKel,
+          h("select", { class: "input", "aria-label": "Kelengkapan nilai", on: { change: (e) => { fr.lengkap = e.target.value; reset(); } } },
+            [["", "Semua nilai"], ["ya", "Nilai lengkap"], ["tidak", "Belum lengkap"]].map(([k, v]) => h("option", { value: k, text: v, selected: fr.lengkap === k }))),
+          h("select", { class: "input", "aria-label": "Peran saya", on: { change: (e) => { fr.peran = e.target.value; reset(); } } },
+            [["", "Semua peran"], ["pembimbing", "Sebagai pembimbing"], ["penguji", "Sebagai penguji"]].map(([k, v]) => h("option", { value: k, text: v, selected: fr.peran === k }))),
+          h("select", { class: "input", "aria-label": "Urutkan", on: { change: (e) => { fr.urut = e.target.value; reset(); } } },
+            URUT_SAYA.map(([k, v]) => h("option", { value: k, text: "Urut: " + v, selected: fr.urut === k }))),
+          info),
+        h("div", { class: "table-wrap" }, h("table", { class: "data" }, thead, tbody)),
+        pagerBox,
+        h("p", { class: "muted small", style: { marginTop: "8px" },
+          text: "Nilai akhir = 50% Pembimbing + 25% Penguji 1 + 25% Penguji 2 per mata kuliah. Angka abu-abu bertanda * = draf Anda (belum dikirim); \"draf\" = penilai lain sedang mengisi. Arahkan kursor ke angka untuk melihat nama penilai." }));
+      isiOpsi(); isiStat(); isiTabel();
     }
 
     /** Capaian per CPMK (rerata berbobot peran) → ringkasan + unduhan untuk SIPORTO. */

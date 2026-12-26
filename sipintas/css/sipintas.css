@@ -341,6 +341,9 @@ th.sortable .arrow { margin-left: 4px; }
 .kk-list { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 14px; max-height: 320px; overflow-y: auto; }
 .kk-laporan { margin-top: 16px; }
 td.kk-draf { color: var(--ink-500); font-weight: 500 !important; }
+/* PRGG rekap dosen: sel nilai milik saya & baris mahasiswa yang dipilih di rincian */
+td.prgg-saya { font-weight: 700; }
+tr.prgg-pilih td { background: var(--brand-50, #eef4ff); }
 code { background: #f1f4f9; border-radius: 6px; padding: 1px 6px; font-size: 13px; }
 @media (max-width: 560px) {
   .kk-matrix .kk-butir { min-width: 190px; max-width: 220px; }

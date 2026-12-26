@@ -486,3 +486,18 @@ Uji: `tests/db_kp_email.sh` (06 KP + `27_uji_kp_email.sql`, 42 pemeriksaan), `no
 Tab asli hanya disembunyikan, sehingga handler modul tidak berubah; dihitung ulang saat ukuran layar atau tab aktif berubah.
 Uji: `tests/uji_ui_tab_lainnya.py` (34 pemeriksaan: 1600/1280/900/390 px, admin KK/PRGG, tanpa error konsol; jalankan setelah
 `tests/db_kp_hub.sh`). `uji_ui_kp_hub.py` kini membuka tab lewat menu bila tersembunyi (`buka_tab`).
+
+## SIPINTAS PRGG — Rekap Nilai untuk dosen biasa (26 Des 2026)
+
+`migrations/20261226000100_prgg_rekap_dosen.sql` (aman dijalankan ulang): RPC `sipintas.prgg_rekap_saya(p_periode_id default null)`
+= baris mahasiswa × mata kuliah pada kelompok yang penilainya termasuk pengguna **untuk mata kuliah itu** (seperti
+`rekap_saya` Skripsi). Nilai per peran (rerata berbobot, tanpa skor per butir/CPMK): milik sendiri selalu tampil (draf ditandai),
+milik penilai lain hanya bila **final**; nilai akhir & huruf hanya bila ketiga peran final. Tanggal responsi = tanggal
+penilaian penguji paling awal. ±60 ms untuk 10 tahun data (`prgg_data_besar.sql`).
+UI: `sipintas.js` (`REKAP_DOSEN` + `prgg` → menu & kartu "Rekap Nilai" untuk dosen), `sipintas-prgg.js` (`viewRekapSaya`: periode
+termasuk "Semua periode", cari nama/NIM/judul/tanggal, filter mata kuliah, kelompok, nilai lengkap/belum, sebagai pembimbing/penguji,
+urut tanggal responsi terbaru/terlama, nama A–Z, nilai tertinggi, kelompok; Unduh CSV; rincian kelompok = tim penilai + nilai semua
+anggota), `sipintas.css` (`td.prgg-saya`, `tr.prgg-pilih`). Admin/pemantau tetap rekap lama (semua kelompok).
+Uji: `tests/31_uji_prgg_rekap_dosen.sql` (22 pemeriksaan, dalam transaksi), `tests/uji_ui_prgg_rekap_dosen.py` (41, tanpa error
+konsol; setelah `db_semua.sh`); regresi 05 PRGG, 24 PRGG hub, UI PRGG (98; pemilih tab kini `.tabs > button` karena menu
+"Lainnya"), UI PRGG hub (54).

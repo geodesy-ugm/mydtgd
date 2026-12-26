@@ -105,14 +105,14 @@ with sync_playwright() as pw:
     d.goto(BASE + "#/"); ready(d)
     cek("Penilaian Saya" in d.locator("article.module", has_text="PRGG").inner_text(), "hub: modul PRGG versi baru")
     d.goto(BASE + "#/prgg"); ready(d)
-    tabs = d.locator(".tabs button").all_inner_texts()
+    tabs = d.locator(".tabs > button").all_inner_texts()
     cek(len(tabs) == 3 and tabs[0].startswith("Sebagai Dosen Pembimbing"), f"tab per peran: {[t.split(chr(10))[0] for t in tabs]}")
     cek(d.locator(".prgg-mk").count() == 0, "periode lama (satu mata kuliah): tanpa pilihan PRGG I/II")
     cek(d.locator("article.prgg-card").count() == 2 and d.locator("article.prgg-card a.btn", has_text="Lihat nilai").count() == 2,
         "DYN sebagai pembimbing: 2 kartu, semua final")
     cek("PRGG · Dosen Pembimbing" in d.locator("article.prgg-card").first.inner_text(), "kartu berlabel mata kuliah · peran")
     shot(d, "02_prgg_penilaian_saya")
-    d.click(".tabs button:has-text('Penguji 1')")
+    d.click(".tabs > button:has-text('Penguji 1')")
     d.locator("article.prgg-card").first.locator("a.btn").click(); ready(d)
     cek(d.locator(".kk-matrix tbody tr").count() == 11, "formulir: 11 CPMK")
     cek(d.locator(".kk-cell input[readonly]").count() == d.locator(".kk-cell input").count(), "nilai final: semua sel hanya-baca")
@@ -123,7 +123,7 @@ with sync_playwright() as pw:
     a = page_as(br, "sigitm@ugm.ac.id", "Sigit M")
     a.goto(BASE + "#/prgg"); ready(a)
     cek("#/prgg/admin" in a.url, "admin PRGG (bukan dosen) diarahkan ke halaman admin")
-    cek([t.strip() for t in a.locator(".tabs button").all_inner_texts()] == ["Kelompok & progres", "Upload kelompok (CSV)", "Atur penilai", "Peran & rubrik"],
+    cek([t.strip() for t in a.locator(".tabs > button").all_inner_texts()] == ["Kelompok & progres", "Upload kelompok (CSV)", "Atur penilai", "Peran & rubrik"],
         "admin: 4 tab termasuk Atur penilai")
     cek(a.locator("button:has-text('Hapus periode')").count() == 1, "admin: tombol Hapus periode")
     cek(a.locator("table.kk-progres tbody tr").count() == 20 and "30 kelompok" in a.locator(".toolbar .muted.small").first.inner_text(),
@@ -154,7 +154,7 @@ with sync_playwright() as pw:
     cek("Periode dibuat" in toast(a), "periode 2026/2027 dibuat"); ready(a)
     cek(db("select string_agg(nama || ':' || semester_ke, ',' order by urutan) from sipintas.prgg_mk where periode_id = (" + P27 + ")")[0][0] == "PRGG I:7,PRGG II:8",
         "DB: PRGG I (smt 7) & PRGG II (smt 8)")
-    cek(a.locator(".tabs button.active").inner_text().startswith("Upload"), "setelah buat periode langsung ke tab Upload")
+    cek(a.locator(".tabs > button.active").inner_text().startswith("Upload"), "setelah buat periode langsung ke tab Upload")
     cek("kelompok, nim, nama, email, judul" in a.locator("#app").inner_text(), "petunjuk CSV: lima kolom")
     a.locator("textarea.input").fill(CSV_SALAH)
     a.click("button:has-text('Periksa')")
@@ -181,7 +181,7 @@ with sync_playwright() as pw:
         "CSV tidak membuat penugasan (diatur admin)")
 
     # ---------- 4. Atur penilai: PRGG I per sel, bentrok, salin ke PRGG II, simpan
-    a.wait_for_function("document.querySelector('.tabs button.active') && document.querySelector('.tabs button.active').textContent.startsWith('Atur')", timeout=8000)
+    a.wait_for_function("document.querySelector('.tabs > button.active') && document.querySelector('.tabs > button.active').textContent.startsWith('Atur')", timeout=8000)
     a.wait_for_selector("table.kk-penilai")
     cek(a.locator("table.kk-penilai thead th.prgg-mk-head").all_text_contents() == ["PRGG I · semester 7", "PRGG II · semester 8"], "tabel penilai: kolom PRGG I & PRGG II")
     cek(a.locator("table.kk-penilai select.kk-pilih").count() == 12, "2 kelompok × 6 sel (3 peran × 2 mata kuliah)")
@@ -209,7 +209,7 @@ with sync_playwright() as pw:
                  ("prgg2", "pembimbing", "DYN"), ("prgg2", "penguji1", "NRW"), ("prgg2", "penguji2", "BKC")], f"DB: penilai kel 1 per mata kuliah {rows}")
 
     # ---------- 5. Peran & rubrik: buka hanya PRGG I
-    a.click(".tabs button:has-text('Peran')"); a.wait_for_selector(".kk-switch")
+    a.click(".tabs > button:has-text('Peran')"); a.wait_for_selector(".kk-switch")
     cek(a.locator(".prgg-mk-sec").count() == 2 and "Rubrik PRGG II (11 CPMK)" in a.locator("#app").inner_text(), "tab Peran & rubrik: PRGG I & II, 11 CPMK masing-masing")
     sek = a.locator(".prgg-mk-sec").first
     for i in range(sek.locator(".kk-switch input").count()):
@@ -285,13 +285,13 @@ with sync_playwright() as pw:
         r.click("button:has-text('Unduh CSV')")
     isi = open(dl.value.path(), encoding="utf-8-sig").read().splitlines()
     cek(isi[0].startswith('"Mata Kuliah","Kelompok","Judul"') and "lama" not in isi[0].lower() and len(isi) == 137, "unduh CSV rekap (136 baris, tanpa nilai lama)")
-    r.click(".tabs button:has-text('Capaian CPMK')"); r.wait_for_selector("text=CPMK-11")
+    r.click(".tabs > button:has-text('Capaian CPMK')"); r.wait_for_selector("text=CPMK-11")
     cek(r.locator(".tabs ~ div:not([hidden]) table.data tbody tr").count() == 11, "tab Capaian CPMK: 11 baris")
     with r.expect_download() as dl:
         r.click("button:has-text('Unduh capaian per mahasiswa')")
     isi = open(dl.value.path(), encoding="utf-8-sig").read().splitlines()
     cek(len(isi) == 136 and "CPMK-11" in isi[0], "unduh capaian CPMK per mahasiswa (135 aktif)")
-    r.click(".tabs button:has-text('Progres')"); r.wait_for_selector("table.kk-progres")
+    r.click(".tabs > button:has-text('Progres')"); r.wait_for_selector("table.kk-progres")
     cek(r.locator("button.kk-selbtn").count() == 0, "pemantau: matriks progres hanya-baca")
     r.goto(BASE + "#/prgg/admin"); ready(r)
     cek("Tidak diizinkan" in r.locator("#app").inner_text(), "pemantau tidak bisa membuka admin PRGG")
@@ -301,7 +301,7 @@ with sync_playwright() as pw:
     a.select_option("select[aria-label='Periode PRGG']", label="PRGG 2026/2027 · berjalan") if a.locator("select[aria-label='Periode PRGG'] option", has_text="2026/2027 · berjalan").count() else \
         a.select_option("select[aria-label='Periode PRGG']", label="PRGG 2026/2027")
     ready(a)
-    a.click(".tabs button:has-text('Kelompok')"); a.wait_for_selector("table.kk-progres")
+    a.click(".tabs > button:has-text('Kelompok')"); a.wait_for_selector("table.kk-progres")
     cek(a.locator("table.kk-progres thead th.prgg-mk-head").count() == 2 and a.locator("table.kk-progres tbody tr").first.locator("button.kk-selbtn").count() == 6,
         "matriks admin: kolom PRGG I & II (6 sel per kelompok)")
     shot(a, "15_admin_progres_12")

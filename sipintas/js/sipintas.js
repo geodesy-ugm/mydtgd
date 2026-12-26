@@ -242,7 +242,7 @@
     prgg: { nama: "PRGG", kecil: "PRGG", tahap: [], PERAN: {}, TAHAP: {}, STATUS: {} } };
   const MODUL_V2 = [...JENIS_V2, ...Object.keys(MODUL_LAIN)];
   // Modul yang menampilkan "Rekap Nilai" juga untuk dosen biasa (hanya mahasiswa yang ia bimbing/uji)
-  const REKAP_DOSEN = ["skripsi", "tesis"];
+  const REKAP_DOSEN = ["skripsi", "tesis", "prgg"];   // prgg: kelompok yang ia bimbing/uji (26 Des 2026)
   const cfgOf = (j) => JENIS_CFG[j] || MODUL_LAIN[j];
   let KK = null;   // modul Kemah Kerja (window.SipintasKK)
   let PRGG = null; // modul PRGG (window.SipintasPRGG)
