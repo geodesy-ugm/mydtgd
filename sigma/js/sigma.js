@@ -179,7 +179,7 @@
     }
     const awal = total ? (st.page - 1) * st.size + 1 : 0;
     return h("div", { class: "pager" },
-      h("span", null, `Menampilkan ${awal}–${Math.min(total, st.page * st.size)} dari ${total}`, " · ",
+      h("span", { class: "info" }, `Menampilkan ${awal}–${Math.min(total, st.page * st.size)} dari ${total}`,
         h("select", { "aria-label": "Jumlah per halaman", on: { change: (e) => { st.size = Number(e.target.value); st.page = 1; onChange(); } } },
           sizes.map((z) => h("option", { value: z, selected: z === st.size, text: z + " / halaman" })))),
       pages > 1 ? h("div", { class: "pages" }, btn("‹", st.page - 1, st.page === 1), nums, btn("›", st.page + 1, st.page === pages)) : null);
@@ -620,7 +620,7 @@
             h("a", { href: "#/data/alumni?st=email_bermasalah", text: `Perbaiki ${angka(a.email_bermasalah)} email bermasalah →` }),
             h("span", { class: "muted", text: " (mis. “gmail,com”, tanpa .com) — di sistem lama satu email salah menggagalkan 50 penerima sekaligus." })) : null)),
       sectionHead("Broadcast terbaru", h("a", { class: "btn btn-outline btn-sm", href: "#/riwayat", text: "Semua riwayat" })),
-      rw && rw.baris.length ? h("div", { class: "card", style: { padding: "6px 0" } }, h("div", { class: "table-wrap" }, tabelRiwayat(rw.baris, true)))
+      rw && rw.baris.length ? h("div", { class: "card kartu-tabel" }, h("div", { class: "table-wrap" }, tabelRiwayat(rw.baris, true)))
         : h("div", { class: "empty" }, h("p", { class: "muted", text: "Belum ada broadcast." })));
     petaSebaran(peta, lokAda);
   }
@@ -632,6 +632,16 @@
     return UI_DATA[jenis];
   }
   const JUDUL_DATA = { alumni: "Alumni", mitra: "Non-alumni (mitra)", pengguna: "Pengguna lulusan", berhenti: "Berhenti berlangganan" };
+  // Kategori non-alumni. Kategori lain yang sudah ada di data tetap ikut menjadi pilihan.
+  // "Kolega Luar Negeri" dipisah saat mengirim: punya kelompok penerima sendiri dan tidak ikut kelompok Non-alumni.
+  const KOLEGA = "Kolega Luar Negeri";
+  const KATEGORI_MITRA = [KOLEGA, "Lainnya", "Mahasiswa", "Sekolah", "Siswa", "Umum"];
+  const kategoriOpsi = (rows) => [...new Set([...KATEGORI_MITRA, ...rows.map((r) => r.kategori).filter(Boolean)])].sort((a, b) => a.localeCompare(b, "id"));
+  /** Samakan penulisan dengan kategori yang sudah ada ("kolega luar  negeri" → "Kolega Luar Negeri") agar tidak pecah jadi dua. */
+  const kategoriBaku = (v, rows) => {
+    const x = String(v || "").replace(/\s+/g, " ").trim();
+    return kategoriOpsi(rows).find((k) => k.toLowerCase() === x.toLowerCase()) || x;
+  };
   async function halamanData(jenis, param) {
     renderNav("data");
     if (!["alumni", "mitra", "pengguna", "berhenti"].includes(jenis)) { location.hash = "#/data/alumni"; return; }
@@ -646,7 +656,7 @@
     const host = h("div");
     const desk = {
       alumni: "Alumni S1 Teknik Geodesi UGM (NIU, angkatan = tahun masuk, tahun lulus, email, lokasi domisili).",
-      mitra: "Sekolah, perguruan tinggi, instansi riset, pemerintah, swasta, dan lembaga beasiswa — sasaran promosi & informasi.",
+      mitra: "Sekolah, siswa, perguruan tinggi, instansi, swasta, lembaga beasiswa, dan kolega luar negeri — dibedakan lewat kolom Kategori.",
       pengguna: "Pengguna lulusan (atasan/instansi tempat alumni bekerja) — sasaran survei pengguna lulusan.",
     }[jenis];
     const aksi = [];
@@ -675,9 +685,9 @@
       const kolomDef = {
         alumni: [["NIU", (r) => r.niu || "—", "nowrap"], ["Nama", (r) => h("b", { text: r.nama })], ["Angkatan", (r) => r.angkatan || "—", "num"],
           ["Lulus", (r) => r.tahun_lulus || "—", "num"], ["Email", (r) => r.email || "—", "email"], ["Lokasi", (r) => r.lokasi || "—"]],
-        mitra: [["Kategori", (r) => h("span", { class: "badge dim", text: r.kategori })], ["Nama instansi", (r) => h("div", null, h("b", { text: r.nama }),
+        mitra: [["Kategori", (r) => h("span", { class: "badge " + (r.kategori === KOLEGA ? "" : "dim"), text: r.kategori })], ["Nama", (r) => h("div", null, h("b", { text: r.nama }),
           r.pic_nama ? h("div", { class: "muted small", text: `${r.pic_nama}${r.pic_jabatan ? " · " + r.pic_jabatan : ""}` }) : null)],
-          ["Email", (r) => r.email || "—", "email"], ["Lingkup", (r) => r.lingkup], ["Lokasi", (r) => r.lokasi || "—"], ["Program", (r) => r.program || "—"]],
+          ["Email", (r) => r.email || "—", "email"], ["Lingkup", (r) => r.lingkup, "nowrap"], ["Lokasi", (r) => r.lokasi || "—"], ["Program", (r) => r.program || "—"]],
         pengguna: [["Nama", (r) => h("b", { text: r.nama })], ["Angkatan", (r) => r.angkatan || "—", "num"], ["Email", (r) => r.email || "—", "email"],
           ["Instansi", (r) => r.instansi || "—"], ["Kelompok survei", (r) => (r.kelompok ? h("span", { class: "badge dim", text: r.kelompok }) : "—")], ["Lokasi", (r) => r.lokasi || "—"]],
       }[jenis];
@@ -707,17 +717,17 @@
           jenis === "pengguna" ? inpTahun("Angkatan", "ang1", "ang2") : null,
           jenis === "pengguna" ? fSel("Kelompok survei", [["", "Semua"], ["__kosong", "(tanpa kelompok)"], ...[...new Set(rows.map((r) => r.kelompok).filter(Boolean))].sort().map((k) => [k, k])],
             st.kat, (v) => { st.kat = v; st.page = 1; render(); }) : null,
-          jenis === "mitra" ? fSel("Kategori", [["", "Semua kategori"], ...[...new Set(rows.map((r) => r.kategori))].sort().map((k) => [k, k])], st.kat, (v) => { st.kat = v; st.page = 1; render(); }) : null,
+          jenis === "mitra" ? fSel("Kategori", [["", "Semua kategori"], ...kategoriOpsi(rows).map((k) => [k, `${k} (${angka(rows.filter((r) => r.kategori === k).length)})`])], st.kat, (v) => { st.kat = v; st.page = 1; render(); }) : null,
           jenis === "mitra" ? fSel("Lingkup", [["", "Semua"], ["Dalam Negeri", "Dalam Negeri"], ["Luar Negeri", "Luar Negeri"]], st.lin, (v) => { st.lin = v; st.page = 1; render(); }) : null,
           filterLokasi,
           fSel("Urutkan", [["nama", "Nama A–Z"], ...(jenis !== "mitra" ? [["angkatan", "Angkatan terlama"], ["angkatan_desc", "Angkatan terbaru"]] : []),
             ...(jenis === "alumni" ? [["niu", "NIU"]] : []), ["baru", "Terakhir diubah"]], st.urut, (v) => { st.urut = v; render(); }),
-          h("div", { class: "field" }, h("label", { text: " " }), h("button", { class: "btn btn-ghost", type: "button", text: "Reset",
-            on: { click: () => { Object.assign(st, { cari: "", st: "", lok: "", ang1: "", ang2: "", lus1: "", lus2: "", kat: "", lin: "", urut: "nama", page: 1 }); render(); } } })),
-          adm() ? h("div", { class: "field" }, h("label", { text: " " }), h("button", { class: "btn btn-outline", type: "button",
-            on: { click: () => unduhKontak(jenis, f) } }, svg(IKON.unduh, 16), `CSV (${angka(f.length)})`)) : null)),
-        h("div", { class: "card", style: { padding: "6px 0 0" } }, f.length ? h("div", { class: "table-wrap" }, tbl) : h("div", { class: "empty" }, h("p", { class: "muted", text: "Tidak ada data yang cocok dengan filter." })),
-          h("div", { style: { padding: "0 16px" } }, pager(f.length, st, render, [20, 50, 100, 200]))));
+          h("div", { class: "actions aksi" }, h("button", { class: "btn btn-ghost", type: "button", text: "Reset",
+            on: { click: () => { Object.assign(st, { cari: "", st: "", lok: "", ang1: "", ang2: "", lus1: "", lus2: "", kat: "", lin: "", urut: "nama", page: 1 }); render(); } } }),
+          adm() ? h("button", { class: "btn btn-outline", type: "button",
+            on: { click: () => unduhKontak(jenis, f) } }, svg(IKON.unduh, 16), `CSV (${angka(f.length)})`) : null))),
+        h("div", { class: "card kartu-tabel" }, f.length ? h("div", { class: "table-wrap" }, tbl) : h("div", { class: "empty" }, h("p", { class: "muted", text: "Tidak ada data yang cocok dengan filter." })),
+          pager(f.length, st, render, [20, 50, 100, 200])));
     };
     tampil(pageHead("Database penerima", JUDUL_DATA[jenis], desk, ...aksi), tabNav,
       !adm() ? h("div", { class: "notice info", style: { "margin-bottom": "14px" }, text: "Anda dapat melihat data penerima. Penambahan, perubahan, penghapusan, dan impor data dilakukan admin SIGMA." }) : null,
@@ -738,24 +748,36 @@
   function formKontak(jenis, r) {
     const bisa = adm();
     const v = { ...(r || { aktif: true, lingkup: "Dalam Negeri" }) };
+    if (!r && jenis === "mitra") {                    // baris baru mengikuti kategori yang sedang difilter
+      v.kategori = stData("mitra").kat || "Lainnya";
+      if (v.kategori === KOLEGA) v.lingkup = "Luar Negeri";
+    }
     const fld = (label, k, attr = {}, cls = "") => h("div", { class: "field " + cls }, h("label", { text: label }),
       h(attr.textarea ? "textarea" : "input", { class: "input", value: v[k] === null || v[k] === undefined ? "" : String(v[k]), readonly: !bisa, rows: attr.textarea ? 2 : null,
         type: attr.type || "text", list: attr.list || null, placeholder: attr.ph || null, on: { input: (e) => { v[k] = e.target.value; } } }));
     const dlProv = h("datalist", { id: "dlProv" }, D.prov.map((p) => h("option", { value: p.nama })));
+    const selLingkup = h("select", { class: "input", disabled: !bisa, on: { change: (e) => { v.lingkup = e.target.value; } } },
+      ["Dalam Negeri", "Luar Negeri"].map((x) => h("option", { value: x, selected: v.lingkup === x, text: x })));
+    const inpKategori = h("input", { class: "input", hidden: true, maxlength: 80, placeholder: "Nama kategori baru", "aria-label": "Nama kategori baru", on: { input: (e) => { v.kategori = e.target.value; } } });
+    const selKategori = h("select", { class: "input", disabled: !bisa, on: { change: (e) => {
+      const baru = e.target.value === "__baru";
+      inpKategori.hidden = !baru;
+      v.kategori = baru ? inpKategori.value : e.target.value;
+      if (baru) inpKategori.focus();
+      if (v.kategori === KOLEGA) { v.lingkup = "Luar Negeri"; selLingkup.value = v.lingkup; }
+    } } }, kategoriOpsi([...(D.mitra || []), v]).map((k) => h("option", { value: k, selected: k === v.kategori, text: k })), bisa ? h("option", { value: "__baru", text: "+ Kategori baru…" }) : null);
     const isian = {
       alumni: [fld("NIU", "niu", { ph: "mis. 12345" }), fld("Nama lengkap", "nama", {}, "span-all"), fld("Angkatan (tahun masuk)", "angkatan", { type: "number" }),
         fld("Tahun lulus", "tahun_lulus", { type: "number" }), fld("Email", "email", { type: "email" }, "span-all"), fld("Lokasi / provinsi domisili", "lokasi", { list: "dlProv" }),
         fld("Instansi", "instansi")],
-      mitra: [fld("Nama instansi", "nama", {}, "span-all"), fld("Kategori", "kategori", { list: "dlKat" }), fld("Email", "email", { type: "email" }),
-        h("div", { class: "field" }, h("label", { text: "Lingkup" }), h("select", { class: "input", disabled: !bisa, on: { change: (e) => { v.lingkup = e.target.value; } } },
-          ["Dalam Negeri", "Luar Negeri"].map((x) => h("option", { value: x, selected: v.lingkup === x, text: x })))),
-        fld("Lokasi spesifik (provinsi/negara)", "lokasi", { list: "dlProv" }), fld("Rekomendasi program", "program", { ph: "S1 / S2 / IUP …" }),
+      mitra: [fld("Nama (orang atau instansi)", "nama", {}, "span-all"), h("div", { class: "field" }, h("label", { text: "Kategori" }), selKategori, inpKategori), fld("Email", "email", { type: "email" }),
+        h("div", { class: "field" }, h("label", { text: "Lingkup" }), selLingkup),
+        fld("Lokasi spesifik / institusi", "lokasi", { list: "dlProv" }), fld("Rekomendasi program", "program", { ph: "S1 / S2 / IUP …" }),
         fld("Nama PIC/kontak", "pic_nama"), fld("Jabatan PIC", "pic_jabatan")],
       pengguna: [fld("Nama", "nama", {}, "span-all"), fld("Angkatan", "angkatan", { type: "number" }), fld("Email", "email", { type: "email" }),
         fld("Instansi", "instansi", {}, "span-all"), fld("Lokasi", "lokasi", { list: "dlProv" }),
         fld("Kelompok survei", "kelompok", { list: "dlKel", ph: "mis. S1 - Tracer Study" })],
     }[jenis];
-    const dlKat = h("datalist", { id: "dlKat" }, [...new Set((D.mitra || []).map((m) => m.kategori))].map((k) => h("option", { value: k })));
     const dlKel = h("datalist", { id: "dlKel" }, [...new Set((D.pengguna || []).map((m) => m.kelompok).filter(Boolean))].map((k) => h("option", { value: k })));
     const cekAktif = h("label", { class: "switch-line" }, h("input", { type: "checkbox", checked: v.aktif !== false, disabled: !bisa, on: { change: (e) => { v.aktif = e.target.checked; } } }),
       h("span", { text: "Aktif — boleh dikirimi broadcast" }));
@@ -764,7 +786,7 @@
       r ? h("div", { class: "split", style: { "margin-bottom": "12px" } }, stKontakBadge(r._st), h("span", { class: "muted small", text: `Diubah ${waktuIndo(r.updated_at)}` })) : null,
       r && r._st === "email_bermasalah" ? h("div", { class: "notice warn", style: { "margin-bottom": "12px" }, text: "Format email tidak valid sehingga tidak akan dikirimi. Periksa salah ketik seperti koma, spasi, atau domain tanpa .com." }) : null,
       berhenti ? h("div", { class: "notice bad", style: { "margin-bottom": "12px" }, text: "Email ini berhenti berlangganan — tidak akan dikirimi broadcast mode personal/BCC dari daftar mana pun." }) : null,
-      h("div", { class: "form-grid" }, isian, h("div", { class: "field span-all" }, cekAktif), fld("Catatan", "catatan", { textarea: true }, "span-all")), dlProv, dlKat, dlKel);
+      h("div", { class: "form-grid" }, isian, h("div", { class: "field span-all" }, cekAktif), fld("Catatan", "catatan", { textarea: true }, "span-all")), dlProv, dlKel);
     if (!bisa) {
       bukaBesar(r ? r.nama : "Data", JUDUL_DATA[jenis], isi, null);
       return;
@@ -790,6 +812,7 @@
     btnSimpan.onclick = () => sibuk(btnSimpan, async () => {
       const em = String(v.email || "").trim().toLowerCase().replace(/\s+/g, "");
       if (em && !emailOk(em)) { toast(`Format email "${em}" tidak valid.`, "bad"); return; }
+      if (jenis === "mitra") v.kategori = kategoriBaku(v.kategori, D.mitra || []);
       try {
         await q(S().rpc("simpan_kontak", { p_jenis: jenis, p_id: r ? r.id : null, p: { ...v, email: em }, p_versi: r ? r.updated_at : null }));
         toast("Tersimpan.", "ok"); D[jenis] = null; ctl.tutup(true); route();
@@ -824,16 +847,41 @@
   };
   const KOLOM_IMPOR = { alumni: ["niu", "nama", "angkatan", "tahun_lulus", "email", "lokasi", "instansi"],
     mitra: ["kategori", "nama", "email", "lingkup", "lokasi", "program", "pic_nama", "pic_jabatan"], pengguna: ["nama", "angkatan", "email", "instansi", "lokasi", "kelompok"] };
+  /** Teks CSV: UTF-8; berkas Excel "CSV (Comma delimited)" yang bukan UTF-8 dibaca sebagai Windows-1252 agar nama seperti "Jürgen" tidak rusak. */
+  async function bacaTeksCsv(f) {
+    const isi = await f.arrayBuffer();
+    try { return new TextDecoder("utf-8", { fatal: true }).decode(isi); } catch (_) { return new TextDecoder("windows-1252").decode(isi); }
+  }
+  /** Jumlah baris CSV yang sudah ada di database — aturan cocok sama dengan sigma.impor_kontak. */
+  function hitungSudahAda(jenis, data, rows) {
+    const nm = (x) => String(x || "").replace(/\s+/g, " ").trim().toLowerCase(), em = (x) => String(x || "").replace(/\s+/g, "").toLowerCase();
+    const email = new Set(rows.map((r) => r.email).filter(Boolean)), nama = new Set(rows.map((r) => nm(r.nama)));
+    const niu = new Set(rows.filter((r) => r.niu).map((r) => `${r.niu}|${nm(r.nama)}`));
+    let ada = 0;
+    data.forEach((x) => {
+      const e = em(x.email), n = nm(x.nama), k = String(x.niu || "").replace(/\D/g, "");
+      if (jenis === "alumni" ? (k && niu.has(`${k}|${n}`)) || (e && email.has(e)) : (e ? email.has(e) : nama.has(n))) { ada++; return; }
+      if (e) email.add(e);
+      if (k) niu.add(`${k}|${n}`);
+      nama.add(n);
+    });
+    return ada;
+  }
   function dialogImpor(jenis) {
-    const inp = h("input", { type: "file", accept: ".csv,text/csv", class: "input" });
+    const inp = h("input", { type: "file", accept: ".csv,text/csv", class: "input", "aria-label": "Berkas CSV" });
     const pratinjau = h("div");
-    const cekTimpa = h("input", { type: "checkbox" });
-    let data = null;
+    const cekTimpa = h("input", { type: "checkbox", on: { change: () => tampilkan() } });
+    const rowsAda = D[jenis] || [];
+    // Non-alumni: seluruh baris CSV bisa dimasukkan ke satu kategori, apa pun isi kolom Kategori-nya.
+    const selKat = jenis === "mitra" ? h("select", { class: "input", on: { change: () => tampilkan() } },
+      h("option", { value: "", text: "Sesuai kolom Kategori di CSV" }), kategoriOpsi(rowsAda).map((k) => h("option", { value: k, text: k }))) : null;
+    let mentah = null, data = null, kolomAda = [];
     const btnImpor = h("button", { class: "btn btn-primary", type: "button", disabled: true }, svg(IKON.unggah, 16), "Impor");
     inp.onchange = async () => {
       const f = inp.files[0]; if (!f) return;
       if (f.size > 5 * 1024 * 1024) { toast("Berkas terlalu besar (maks. 5 MB).", "bad"); return; }
-      const rows = parseCsv(await f.text());
+      mentah = null; data = null; btnImpor.disabled = true;
+      const rows = parseCsv(await bacaTeksCsv(f));
       if (rows.length < 2) { ganti(pratinjau, h("div", { class: "notice warn", text: "CSV kosong atau tanpa baris data." })); return; }
       const head = rows[0].map((x) => String(x).trim().toLowerCase());
       const peta = {};
@@ -843,20 +891,33 @@
       });
       if (jenis === "mitra" && peta.nama === undefined) { const i = head.indexOf("nama"); if (i >= 0) peta.nama = i; }
       if (peta.nama === undefined) { ganti(pratinjau, h("div", { class: "notice bad", text: "Kolom Nama tidak ditemukan. Gunakan baris judul seperti template." })); return; }
-      data = rows.slice(1).map((r) => Object.fromEntries(Object.entries(peta).map(([k, i]) => [k, String(r[i] || "").trim()]))).filter((x) => x.nama);
-      const salah = data.filter((x) => x.email && !emailOk(x.email.toLowerCase().replace(/\s+/g, "")));
-      ganti(pratinjau, 
-        h("div", { class: "notice info" }, `${angka(data.length)} baris terbaca. Kolom dikenali: ${Object.keys(peta).join(", ")}.`),
-        salah.length ? h("div", { class: "notice warn", style: { "margin-top": "8px" } }, `${salah.length} email formatnya salah (tetap disimpan, tidak dikirimi): `,
-          salah.slice(0, 5).map((x) => x.email).join(", "), salah.length > 5 ? " …" : "") : null,
-        h("div", { class: "table-wrap", style: { "margin-top": "10px", "max-height": "220px" } }, h("table", { class: "data" },
-          h("thead", null, h("tr", null, Object.keys(peta).map((k) => h("th", { text: k })))),
-          h("tbody", null, data.slice(0, 8).map((x) => h("tr", null, Object.keys(peta).map((k) => h("td", { text: x[k] || "" }))))))));
-      btnImpor.disabled = !data.length;
+      mentah = rows.slice(1).map((r) => Object.fromEntries(Object.entries(peta).map(([k, i]) => [k, String(r[i] || "").trim()]))).filter((x) => x.nama);
+      kolomAda = Object.keys(peta);
+      tampilkan();
     };
+    function tampilkan() {
+      if (!mentah) return;
+      const kol = selKat && selKat.value && !kolomAda.includes("kategori") ? ["kategori", ...kolomAda] : kolomAda;
+      data = jenis !== "mitra" ? mentah : mentah.map((x) => {
+        const kategori = selKat.value || kategoriBaku(x.kategori, rowsAda);
+        return { ...x, kategori, lingkup: x.lingkup || (kategori === KOLEGA ? "Luar Negeri" : "") };
+      });
+      const salah = data.filter((x) => x.email && !emailOk(x.email.toLowerCase().replace(/\s+/g, "")));
+      const ada = hitungSudahAda(jenis, data, rowsAda), baru = data.length - ada;
+      ganti(pratinjau,
+        h("div", { class: "notice info" }, `${angka(data.length)} baris terbaca: ${angka(baru)} baru, ${angka(ada)} sudah ada di database. Kolom dikenali: ${kolomAda.join(", ")}.`),
+        ada ? h("div", { class: "notice " + (cekTimpa.checked ? "ok" : "warn"), text: cekTimpa.checked ? `${angka(ada)} baris yang sudah ada akan diperbarui dengan isi CSV${selKat && selKat.value ? ` dan masuk kategori ${selKat.value}` : ""}.`
+          : `${angka(ada)} baris yang sudah ada akan dilewati. Centang “Perbarui data yang sudah ada” bila isinya (termasuk kategori) ingin diganti.` }) : null,
+        salah.length ? h("div", { class: "notice warn" }, `${salah.length} email formatnya salah (tetap disimpan, tidak dikirimi): `,
+          salah.slice(0, 5).map((x) => x.email).join(", "), salah.length > 5 ? " …" : "") : null,
+        h("div", { class: "table-wrap", style: { "max-height": "220px" } }, h("table", { class: "data" },
+          h("thead", null, h("tr", null, kol.map((k) => h("th", { text: k })))),
+          h("tbody", null, data.slice(0, 8).map((x) => h("tr", null, kol.map((k) => h("td", { text: x[k] || "" }))))))));
+      btnImpor.disabled = !data.length;
+    }
     const template = () => {
       const kol = { alumni: "NIU,Nama,Tahun Masuk,Tahun Lulus,Email,Lokasi,Instansi\n12345,Fulan bin Fulan,2018,2022,fulan@gmail.com,Daerah Istimewa Yogyakarta,PT Contoh",
-        mitra: "Kategori,Nama,Email,Lingkup Wilayah,Lokasi Spesifik,Rekomendasi Program,Nama PIC,Jabatan PIC\nSekolah,SMAN Contoh,info@sman.sch.id,Dalam Negeri,Jawa Tengah,S1,Ibu Contoh,Guru BK",
+        mitra: "Kategori,Nama,Email,Lingkup Wilayah,Lokasi Spesifik,Rekomendasi Program,Nama PIC,Jabatan PIC\nSekolah,SMAN Contoh,info@sman.sch.id,Dalam Negeri,Jawa Tengah,S1,Ibu Contoh,Guru BK\nKolega Luar Negeri,Prof. Contoh Kolega,nama@example.edu,Luar Negeri,Contoh University,,,",
         pengguna: "Nama,Angkatan,Email,Instansi,Lokasi,Kelompok\nBapak Contoh,1995,contoh@instansi.go.id,Badan Informasi Geospasial,Jawa Barat,S1 - Tracer Study" }[jenis];
       unduhCsv(`Template_SIGMA_${jenis}.csv`, [kol]);
     };
@@ -866,6 +927,7 @@
           jenis === "alumni" ? "Alumni dicocokkan dengan NIU (atau email bila NIU kosong)." : "Data dicocokkan dengan email (atau nama bila email kosong).",
           " ", h("button", { class: "linkbtn", type: "button", text: "Unduh template", on: { click: template } })),
         inp,
+        selKat ? h("div", { class: "field" }, h("label", { text: "Masukkan sebagai kategori" }), selKat) : null,
         h("label", { class: "switch-line" }, cekTimpa, h("span", { text: "Perbarui data yang sudah ada (kolom kosong di CSV tidak menimpa). Bila tidak dicentang, baris yang sudah ada dilewati." })),
         pratinjau),
       [h("button", { class: "btn btn-outline", type: "button", text: "Batal", on: { click: () => ctl.tutup(true) } }), btnImpor]);
@@ -898,8 +960,8 @@
         h("div", { class: "card toolbar-card" }, h("div", { class: "toolbar" },
           h("div", { class: "field grow" }, h("label", { text: "Cari email" }), h("input", { class: "input", type: "search", value: st.cari,
             on: { change: (e) => { st.cari = e.target.value; st.page = 1; render(); } } })),
-          adm() ? h("div", { class: "field" }, h("label", { text: " " }), h("button", { class: "btn btn-primary", type: "button", on: { click: tambah } }, svg(IKON.tambah, 16), "Tambah email")) : null)),
-        h("div", { class: "card", style: { padding: "6px 0 0" } },
+          adm() ? h("div", { class: "actions aksi" }, h("button", { class: "btn btn-primary", type: "button", on: { click: tambah } }, svg(IKON.tambah, 16), "Tambah email")) : null)),
+        h("div", { class: "card kartu-tabel" },
           f.length ? h("div", { class: "table-wrap" }, h("table", { class: "data" },
             h("thead", null, h("tr", null, h("th", { text: "Email" }), h("th", { text: "Sumber" }), h("th", { text: "Alasan" }), h("th", { text: "Sejak" }), adm() ? h("th", { text: "" }) : null)),
             h("tbody", null, potong(f, st).map((r) => h("tr", null, h("td", { class: "email", text: r.email }), h("td", { text: SUMBER[r.sumber] || r.sumber }),
@@ -910,7 +972,7 @@
                 catch (e) { toast(pesanError(e), "bad"); }
               } } })) : null)))))
             : h("div", { class: "empty" }, h("p", { class: "muted", text: "Belum ada email yang berhenti berlangganan." })),
-          h("div", { style: { padding: "0 16px" } }, pager(f.length, st, render))));
+          pager(f.length, st, render)));
     };
     const tambah = async () => {
       const inp = h("input", { class: "input", type: "email", placeholder: "nama@contoh.com" });
@@ -1206,7 +1268,7 @@
       return h("div", { class: "field" }, h("label", { text: label }), h("div", { class: "rentang" }, i,
         h("button", { class: "btn btn-outline btn-sm", type: "button", title: "Pilih / unggah gambar", on: { click: () => pilihGambar((u) => { v[k] = u; i.value = u; ubah(); }) } }, svg(IKON.gambar, 15))));
     };
-    const bagian = h("div");
+    const bagian = h("div", { class: "penyusun-bagian" });
     const renderBagian = () => {
       const t = v.templateType;
       ganti(bagian, 
@@ -1266,7 +1328,7 @@
         h("div", { class: "card penyusun-form" },
           h("div", { class: "form-grid" },
             h("div", { class: "field" }, h("label", { text: "Template" }), selTemplate),
-            h("div", { class: "field" }, h("label", { text: " " }), h("label", { class: "switch-line" }, cekNama, h("span", { text: "Sapaan nama penerima" }))),
+            h("div", { class: "field field-cek" }, h("label", { class: "switch-line" }, cekNama, h("span", { text: "Sapaan nama penerima" }))),
             h("div", { class: "span-all" }, sapaan),
             inp("Judul (juga subjek email)", "judul", { max: 200 }, "span-all"),
             inp("Sub-judul", "subjudul", { max: 300 }, "span-all"),
@@ -1289,7 +1351,9 @@
     if (K.mode === "milis") return { kelompok: "milis", milis: K.milis };
     if (K.kel === "alumni") return { kelompok: "alumni", angkatan_dari: K.ang1 || null, angkatan_sampai: K.ang2 || null, lulus_dari: K.lus1 || null,
       lulus_sampai: K.lus2 || null, lokasi: K.lok, kosong_lokasi: K.kosongLok };
-    if (K.kel === "mitra") return { kelompok: "mitra", kategori: K.kat, lingkup: K.lin, lokasi: K.lok, program: K.prog };
+    // Non-alumni tanpa pilihan kategori = semua kategori KECUALI kolega luar negeri (daftar kosong di server berarti semua).
+    if (K.kel === "mitra") return { kelompok: "mitra", kategori: K.kat.length ? K.kat : kategoriOpsi(D.mitra || []).filter((k) => k !== KOLEGA), lingkup: K.lin, lokasi: K.lok, program: K.prog };
+    if (K.kel === "kolega") return { kelompok: "mitra", kategori: [KOLEGA], lokasi: K.lok };
     if (K.kel === "pengguna") return { kelompok: "pengguna", angkatan_dari: K.ang1 || null, angkatan_sampai: K.ang2 || null, lokasi: K.lok, kelompok_survei: K.segmen };
     if (K.kel === "internal") return { kelompok: "internal", jenis: K.jenis };
     return { kelompok: "manual", email: K.manual.split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean) };
@@ -1301,6 +1365,7 @@
     const bag = {
       alumni: ["Alumni", r(K.ang1, K.ang2) && "angkatan " + r(K.ang1, K.ang2), r(K.lus1, K.lus2) && "lulus " + r(K.lus1, K.lus2), lok.length && lok.join(", ")],
       mitra: ["Non-alumni", K.kat.length && K.kat.join(", "), K.lin.length && K.lin.join(", "), K.lok.length && K.lok.join(", "), K.prog.length && "program " + K.prog.join(", ")],
+      kolega: ["Kolega luar negeri", K.lok.length && K.lok.join(", ")],
       pengguna: ["Pengguna lulusan", K.segmen.length && K.segmen.join(", "), r(K.ang1, K.ang2) && "angkatan " + r(K.ang1, K.ang2), K.lok.length && K.lok.join(", ")],
       internal: ["Internal DTGD", K.jenis.length === 2 || !K.jenis.length ? "dosen & tendik" : K.jenis[0]],
       manual: ["Daftar email manual"],
@@ -1384,16 +1449,21 @@
       let isi = [];
       if (K.kel === "alumni") {
         const rows = await kontak("alumni");
-        isi = [h("div", { class: "tagbar", style: { margin: "0 0 10px" } }, h("span", { class: "label", text: "Cepat:" }),
+        isi = [h("div", { class: "tagbar cepat" }, h("span", { class: "label", text: "Cepat:" }),
           preset("Semua", "", ""), preset("Senior (< 1990)", "", "1989"), preset("Produktif (1990–2010)", "1990", "2010"), preset("Muda (> 2010)", "2011", "")),
           h("div", { class: "form-grid" }, rentang("Angkatan (tahun masuk)", "ang1", "ang2"), rentang("Tahun lulus", "lus1", "lus2")),
           multiPilih("Lokasi", lokasiOpsi(rows).map((l) => [l, l]), K.lok, hitung,
             h("label", { class: "cek" }, h("input", { type: "checkbox", checked: K.kosongLok, on: { change: (e) => { K.kosongLok = e.target.checked; hitung(); } } }), h("span", { text: "(lokasi belum diisi)" })))];
       } else if (K.kel === "mitra") {
-        const rows = await kontak("mitra");
+        const rows = (await kontak("mitra")).filter((r) => r.kategori !== KOLEGA);
         const uniq = (k) => [...new Set(rows.map((r) => r[k]).filter(Boolean))].sort().map((x) => [x, x]);
-        isi = [multiPilih("Kategori instansi", uniq("kategori"), K.kat, hitung), multiPilih("Lingkup", [["Dalam Negeri", "Dalam Negeri"], ["Luar Negeri", "Luar Negeri"]], K.lin, hitung),
+        isi = [h("p", { class: "hint", text: "Kolega luar negeri tidak termasuk di sini; pilih kelompok “Kolega luar negeri” untuk mengirimi mereka." }),
+          multiPilih("Kategori", uniq("kategori"), K.kat, hitung), multiPilih("Lingkup", [["Dalam Negeri", "Dalam Negeri"], ["Luar Negeri", "Luar Negeri"]], K.lin, hitung),
           multiPilih("Lokasi spesifik", uniq("lokasi"), K.lok, hitung), multiPilih("Rekomendasi program", uniq("program"), K.prog, hitung)];
+      } else if (K.kel === "kolega") {
+        const rows = (await kontak("mitra")).filter((r) => r.kategori === KOLEGA);
+        isi = [rows.length ? multiPilih("Institusi / lokasi", lokasiOpsi(rows).map((l) => [l, l]), K.lok, hitung)
+          : h("div", { class: "notice info", text: "Belum ada data berkategori Kolega Luar Negeri. Admin menambahkannya di Database → Non-alumni (Tambah atau Impor CSV)." })];
       } else if (K.kel === "pengguna") {
         const rows = await kontak("pengguna");
         isi = [multiPilih("Kelompok survei", [...new Set(rows.map((r) => r.kelompok).filter(Boolean))].sort().map((x) => [x, x]), K.segmen, hitung),
@@ -1406,7 +1476,7 @@
         isi = [h("div", { class: "field" }, h("label", { text: "Alamat email (pisahkan dengan koma/baris baru, maks. 50)" }),
           h("textarea", { class: "input", rows: 4, value: K.manual, on: { input: (e) => { K.manual = e.target.value; hitung(); } } }))];
       }
-      ganti(boxSasaran, fSel("Kelompok penerima", [["alumni", "Alumni"], ["mitra", "Non-alumni (mitra)"], ["pengguna", "Pengguna lulusan"],
+      ganti(boxSasaran, fSel("Kelompok penerima", [["alumni", "Alumni"], ["mitra", "Non-alumni (mitra)"], ["kolega", "Kolega luar negeri"], ["pengguna", "Pengguna lulusan"],
         ["internal", "Internal DTGD (dosen/tendik)"], ["manual", "Daftar email manual"]], K.kel, (x) => { K.kel = x; K.lok = []; K.segmen = []; K.kat = []; K.lin = []; K.prog = []; K.kosongLok = false; K.ang1 = K.ang2 = K.lus1 = K.lus2 = ""; renderSasaran(); }), ...isi);
       hitung();
     };
@@ -1498,8 +1568,8 @@
       const r = await q(S().rpc("riwayat", { p_halaman: st.page, p_ukuran: st.size, p_cari: st.cari, p_status: st.status, p_bulan: st.bulan }));
       if (!host.isConnected) return;
       ganti(host, 
-        r.baris.length ? h("div", { class: "card", style: { padding: "6px 0 0" } }, h("div", { class: "table-wrap" }, tabelRiwayat(r.baris, false)),
-          h("div", { style: { padding: "0 16px" } }, pager(r.total, st, () => muat(false), [10, 20, 50, 100])))
+        r.baris.length ? h("div", { class: "card kartu-tabel" }, h("div", { class: "table-wrap" }, tabelRiwayat(r.baris, false)),
+          pager(r.total, st, () => muat(false), [10, 20, 50, 100]))
           : h("div", { class: "empty" }, h("p", { class: "muted", text: "Tidak ada broadcast yang cocok." })));
       clearTimeout(timerRiwayat);
       if (r.baris.some((x) => x.status === "antre" || x.status === "dikirim")) timerRiwayat = setTimeout(() => { if (host.isConnected && !$("#dialogBesar").open) muat(true); }, 20000);
@@ -1512,7 +1582,7 @@
           st.status, (v) => { st.status = v; st.page = 1; muat(); }),
         h("div", { class: "field" }, h("label", { text: "Bulan" }), h("input", { class: "input", type: "month", value: st.bulan,
           on: { change: (e) => { st.bulan = e.target.value; st.page = 1; muat(); } } })),
-        h("div", { class: "field" }, h("label", { text: " " }), h("button", { class: "btn btn-outline", type: "button", text: "Muat ulang", on: { click: () => muat() } })))),
+        h("div", { class: "actions aksi" }, h("button", { class: "btn btn-outline", type: "button", text: "Muat ulang", on: { click: () => muat() } })))),
       host);
     await muat();
     const id = param.get("id");
@@ -1635,7 +1705,7 @@
       h("dt", { text: "Unduh CSV data" }), h("dd", { text: "Admin saja (data pribadi alumni)." }),
       h("dt", { text: "Berhenti berlangganan" }), h("dd", { text: "Penerima sendiri (tautan di email / formulir publik berhenti.html) atau admin." })));
     tampil(pageHead("Admin", "Kelola SIGMA", "Pengirim GAS, pengaturan email, milis, dan ringkasan hak akses."),
-      h("div", { class: "grid grid-2" }, kartuGas, kartuSet, kartuMilis, kartuAkses));
+      h("div", { class: "grid dua-kolom" }, kartuGas, kartuSet, kartuMilis, kartuAkses));
   }
 
   /* ================================================================ RUTE & BOOT */

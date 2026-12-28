@@ -287,8 +287,14 @@ Desain & keputusan: Project doc `claude/sigma-supabase.md`.
   (alumni, non_alumni, user, dosentendik, antrean, log_broadcast). Laporan: `_impor_lokal/laporan_impor_sigma.md`. Sekali jalan.
 - GAS pengirim (akun official): `tools/gas/SIGMA_Pengirim.gs` (petunjuk pasang di kepala file).
 - Data API → Exposed schemas: tambahkan `sigma` (dan `gerbang` bila belum).
-- Uji: `tests/db_sigma.sh` + `tests/13_uji_sigma.sql` (83 pemeriksaan), `tests/uji_gas_sigma.sh` (alur GAS: kuota, BCC, personal),
-  `tests/uji_ui_sigma.sh` (64 pemeriksaan UI). `pgrest_mini.py` kini mendukung `offset` (.range()).
+- `migrations/20261125001200_sigma_cek_skrip.sql` lalu `20261126000100_sigma_buang_skrip.sql` — pemeriksaan kode berbahaya di newsletter
+  (teks biasa tidak lagi salah ditolak) dan pembuangan `<script>` sisipan server saat simpan & impor draf lama.
+- Uji: `tests/db_sigma.sh` + `tests/13_uji_sigma.sql` (94 pemeriksaan), `tests/uji_gas_sigma.sh` (alur GAS: kuota, BCC, personal),
+  `tests/uji_ui_sigma.sh` (99 pemeriksaan UI). `pgrest_mini.py` kini mendukung `offset` (.range()).
+- 28 Des 2026 (hanya `sigma/js/sigma.js` + `sigma/css/sigma.css`, tanpa migrasi): kategori **Kolega Luar Negeri** di Non-alumni.
+  `sigma.mitra.kategori` tetap teks bebas; daftar bakunya `KATEGORI_MITRA` di `sigma.js`. Di Kirim Broadcast kategori ini menjadi kelompok
+  penerima sendiri (`{"kelompok":"mitra","kategori":["Kolega Luar Negeri"]}`), sedangkan kelompok Non-alumni mengirim daftar kategori lain
+  secara eksplisit (di server daftar kategori kosong berarti semua, termasuk kolega).
 
 ## Pesan Ruang (23 Nov 2026)
 

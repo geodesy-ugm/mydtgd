@@ -1,6 +1,6 @@
 """Uji UI SIGMA v2 (Chrome headless) terhadap emulator PostgREST lokal (tests/uji_ui_sigma.sh).
-Alur: superadmin (beranda, database + filter + ubah + tambah + impor CSV, berhenti berlangganan, penyusun newsletter + pembersih
-HTML, kirim broadcast + hitung penerima, riwayat berhalaman + rincian, kelola token & pengaturan) → THL krishna (hanya-baca data,
+Alur: superadmin (beranda, database + filter + ubah + tambah + impor CSV, kategori Kolega Luar Negeri [impor, pindah, formulir,
+kelompok kirim terpisah], jarak tata letak, berhenti berlangganan, penyusun newsletter + pembersih HTML, kirim broadcast + hitung penerima, riwayat berhalaman + rincian, kelola token & pengaturan) → THL krishna (hanya-baca data,
 membuat & mengirim newsletter, tanpa Kelola/CSV) → dosen tanpa akses → tanpa sesi → tautan lama dashboard.html → halaman publik
 berhenti berlangganan (formulir & token) → ponsel 390 px → pratinjau "Lihat sebagai pengirim".
 """
@@ -74,6 +74,18 @@ def buka(p, hash_="#/"):
     p.goto(BASE + hash_); ready(p)
 
 
+def jarak_paging(p):
+    """Jarak (px) dari tombol/pilihan paging ke tepi bawah kartu tabel. Dulu 0 (menempel)."""
+    return p.evaluate("""() => { const k = document.querySelector('#app .kartu-tabel'), g = k && k.querySelector('.pager'); if (!g) return -1;
+      const bawah = Math.max(...[...g.querySelectorAll('button, select')].map((e) => e.getBoundingClientRect().bottom));
+      return Math.round(k.getBoundingClientRect().bottom - bawah); }""")
+
+
+def melebar(p, sel):
+    """Isi elemen lebih lebar daripada elemennya (terpotong / bergulir mendatar)?"""
+    return p.evaluate("(s) => { const e = document.querySelector(s); return e.scrollWidth > e.clientWidth + 1; }", sel)
+
+
 def setuju(p, teks=None):
     d = p.locator("#dialog")
     d.wait_for(state="visible")
@@ -108,6 +120,7 @@ with sync_playwright() as pw:
     # ---- database alumni
     go(p, "#/data/alumni")
     cek("dari 3242" in p.locator("#app .pager").inner_text(), "database alumni: 3242 baris (paging .range() tanpa duplikat)")
+    cek(jarak_paging(p) >= 12, f"tata letak: paging berjarak {jarak_paging(p)} px dari tepi bawah kartu")
     p.locator(".tagbar .chip", has_text="Email bermasalah").click(); p.wait_for_timeout(200)
     cek(p.locator("#app table.data tbody tr").count() == 3, "filter Email bermasalah → 3 baris")
     p.locator(".tagbar .chip", has_text="Semua").click()
@@ -136,6 +149,11 @@ with sync_playwright() as pw:
     dlg.wait_for(state="visible")
     dlg.locator("input[type=file]").set_input_files(csv); p.wait_for_timeout(500)
     cek("2 baris terbaca" in dlg.inner_text() and "1 email formatnya salah" in dlg.inner_text(), "pratinjau impor CSV (pemisah ;) + peringatan email")
+    cek("1 baru" not in dlg.inner_text() and "2 baru, 0 sudah ada" in dlg.inner_text(), "pratinjau impor: jumlah baris baru / sudah ada")
+    f = p.evaluate("""() => { const e = document.querySelector('#dialogBesar input[type=file]'), s = getComputedStyle(e), b = getComputedStyle(e, '::file-selector-button');
+      return [parseFloat(s.paddingTop), parseFloat(s.paddingBottom), parseFloat(b.height), e.getBoundingClientRect().height]; }""")
+    cek(f[0] == f[1] >= 6 and f[2] >= 30 and f[3] >= f[2] + 12, f"tata letak: tombol pilih berkas tidak menempel tepi kotak {f}")
+    cek(not melebar(p, "#dialogBesar .dlg-body"), "tata letak: isi dialog impor tidak melebar/terpotong")
     shot(p, "02_impor_csv", full=False)
     dlg.locator(".dlg-foot .btn-primary").click()
     setuju(p, "2 ditambah")
@@ -149,11 +167,62 @@ with sync_playwright() as pw:
     cek(p.locator("th", has_text="Kelompok survei").count() == 1 and "S1 - Tracer Study" in p.locator("#app").inner_text(), "pengguna lulusan: kolom kelompok survei")
     go(p, "#/data/mitra")
     cek("dari 282" in p.locator("#app .pager").inner_text(), "mitra 282")
+
+    # ---- kategori Kolega Luar Negeri: CSV "Umum" tercampur → dipindah lewat impor ulang → terpisah saat kirim
+    kolega = "/tmp/impor_kolega.csv"
+    open(kolega, "w", encoding="utf-8-sig", newline="").write("Kategori;Nama;Email;Lingkup Wilayah;Lokasi Spesifik;Rekomendasi Program;Nama PIC;Jabatan PIC\r\n"
+        "Umum;Prof. Uji Jürgen;juergen@uni-uji.example.de;Luar Negeri;Uji Universität;;;\r\nUmum;Dr. Uji Dua;dua@uji.example.edu.au;Luar Negeri;Uji University;;;\r\n"
+        "Umum;Prof. Uji Tiga;tiga@uji.example.jp;;Uji Daigaku;;;\r\n")
+    pil = lambda label: p.locator("#app .toolbar .field", has_text=label).locator("select")
+    def impor_mitra(berkas, kategori=None, timpa=False):
+        p.locator(".page-head .btn", has_text="Impor CSV").click(); dlg.wait_for(state="visible")
+        dlg.locator("input[type=file]").set_input_files(berkas); p.wait_for_timeout(400)
+        if kategori: dlg.locator("select").select_option(kategori)
+        if timpa: dlg.locator("input[type=checkbox]").check()
+        p.wait_for_timeout(150)
+        return dlg.inner_text()
+    t = impor_mitra(kolega)
+    cek("3 baru, 0 sudah ada" in t and not melebar(p, "#dialogBesar .dlg-body"), "impor mitra: 3 baru; tabel pratinjau lebar bergulir di bingkainya sendiri")
+    dlg.locator(".dlg-foot .btn-primary").click(); setuju(p, "3 ditambah"); ready(p)
+    pil("Lingkup").select_option("Luar Negeri"); p.wait_for_timeout(250)
+    cek("dari 3" in p.locator("#app .pager").inner_text() and p.locator("#app table.data tbody tr", has_text="Kolega").count() == 0,
+        "sebelum dipisah: baris CSV tercampur dengan kontak lain di Luar Negeri")
+    t = impor_mitra(kolega, "Kolega Luar Negeri")
+    cek("0 baru, 3 sudah ada" in t and "akan dilewati" in t, "impor ulang tanpa centang: diperingatkan akan dilewati")
+    dlg.locator("input[type=checkbox]").check(); p.wait_for_timeout(150)
+    cek("masuk kategori Kolega Luar Negeri" in dlg.inner_text(), "impor ulang + centang: diberi tahu akan pindah kategori")
+    dlg.locator(".dlg-foot .btn-primary").click(); setuju(p, "3 diperbarui"); ready(p)
+    cek(db("select count(*) from sigma.mitra where kategori = 'Kolega Luar Negeri'")[0][0] == 3 and db("select count(*) from sigma.mitra")[0][0] == 285, "3 baris pindah ke Kolega Luar Negeri, tidak dobel")
+    cek(db("select nama from sigma.mitra where email = 'juergen@uni-uji.example.de'")[0][0] == "Prof. Uji Jürgen", "nama beraksen (UTF-8) utuh")
+    pil("Lingkup").select_option(""); pil("Kategori").select_option("Kolega Luar Negeri"); p.wait_for_timeout(250)
+    cek("dari 3" in p.locator("#app .pager").inner_text() and "Kolega Luar Negeri (3)" in pil("Kategori").inner_text(), "filter Kategori: Kolega Luar Negeri (3)")
+    cek(jarak_paging(p) >= 12, "tata letak: paging mitra berjarak dari tepi kartu")
+    shot(p, "03b_kolega")
+    # berkas Excel "CSV (Comma delimited)" = Windows-1252; penulisan kategori beda huruf besar/kecil → disamakan; lingkup kosong → Luar Negeri
+    open("/tmp/kolega1252.csv", "w", encoding="cp1252", newline="").write("Kategori;Nama;Email;Lokasi Spesifik\r\nkolega luar  negeri;Dr. Uji Müller;mueller@uji.example.at;Universität Uji\r\n")
+    impor_mitra("/tmp/kolega1252.csv")
+    dlg.locator(".dlg-foot .btn-primary").click(); setuju(p, "1 ditambah"); ready(p)
+    cek(db("select nama, kategori, lingkup, lokasi from sigma.mitra where email = 'mueller@uji.example.at'")[0] == ("Dr. Uji Müller", "Kolega Luar Negeri", "Luar Negeri", "Universität Uji"),
+        "CSV Windows-1252: huruf beraksen utuh; kategori disamakan; lingkup kosong → Luar Negeri")
+    # formulir: baris baru mengikuti kategori yang difilter; kategori baru; memilih Kolega mengubah lingkup
+    p.locator(".page-head .btn-primary", has_text="Tambah").click(); dlg.wait_for(state="visible")
+    fsel = lambda label: dlg.locator(".field", has_text=label).locator("select")
+    cek(fsel("Kategori").input_value() == "Kolega Luar Negeri" and fsel("Lingkup").input_value() == "Luar Negeri", "Tambah saat difilter Kolega: kategori & lingkup terisi")
+    fsel("Kategori").select_option("Sekolah"); fsel("Lingkup").select_option("Dalam Negeri"); fsel("Kategori").select_option("Kolega Luar Negeri")
+    cek(fsel("Lingkup").input_value() == "Luar Negeri", "memilih Kolega Luar Negeri → lingkup Luar Negeri")
+    dlg.locator(".field", has_text="Nama (orang").locator("input").fill("Prof. Uji Lima"); dlg.locator("input[type=email]").fill("lima@uji.example.sg")
+    dlg.locator(".dlg-foot .btn-primary").click(); cek("Tersimpan" in toast(p), "tambah kolega lewat formulir"); ready(p)
+    p.locator(".page-head .btn-primary", has_text="Tambah").click(); dlg.wait_for(state="visible")
+    fsel("Kategori").select_option("__baru"); fsel("Lingkup").select_option("Dalam Negeri"); dlg.locator("input[aria-label='Nama kategori baru']").fill("Pemerintah Daerah")
+    dlg.locator(".field", has_text="Nama (orang").locator("input").fill("Dinas Uji"); dlg.locator("input[type=email]").fill("dinas@uji.example.go.id")
+    dlg.locator(".dlg-foot .btn-primary").click(); toast(p); ready(p)
+    cek(db("select kategori from sigma.mitra where nama = 'Dinas Uji'")[0][0] == "Pemerintah Daerah", "kategori baru tetap bisa dibuat")
     go(p, "#/data/berhenti")
     p.locator(".toolbar .btn-primary", has_text="Tambah email").click()
     p.locator("#dialog input[type=email]").fill("impor.satu@gmail.com")
     p.locator("#dialog .dlg-foot .btn-primary").click()
     cek("Tersimpan" in toast(p), "admin menandai berhenti berlangganan")
+    ready(p); cek(jarak_paging(p) >= 12, "tata letak: paging Berhenti berlangganan berjarak dari tepi kartu")
     cek(db("select aktif from sigma.alumni where niu = '900001'")[0][0] is False, "alumni terkait otomatis tidak aktif")
 
     # ---- newsletter
@@ -172,6 +241,8 @@ with sync_playwright() as pw:
     frame = p.frame_locator(".penyusun-pratinjau iframe")
     cek("Undangan Reuni Akbar Geodesi" in frame.locator("body").inner_text() and "Budi Santoso (contoh)" in frame.locator("body").inner_text()
         and "Sabtu, 13 Desember 2026" in frame.locator("body").inner_text(), "pratinjau langsung: judul, sapaan contoh, waktu acara")
+    atas = p.evaluate("() => { scrollTo({ top: 0, behavior: 'instant' }); return [...document.querySelectorAll('.penyusun > .card')].map((e) => Math.round(e.getBoundingClientRect().top)); }")
+    cek(atas[0] == atas[1], "tata letak: kartu formulir & pratinjau sejajar")
     shot(p, "04_penyusun")
     p.locator(".penyusun-form .btn-primary", has_text="Simpan draf").click()
     cek("tersimpan" in toast(p), "newsletter disimpan")
@@ -197,7 +268,23 @@ with sync_playwright() as pw:
     exp = db("select count(*) from sigma.alumni a where angkatan between 1990 and 2010 and private.sg_email_ok(email) and aktif and not exists (select 1 from sigma.berhenti b where b.email = a.email)")[0][0]
     cek(p.locator(".hitung-angka b").inner_text().replace(".", "") == str(exp), f"preset Produktif 1990–2010 = {exp}")
     cek("email bermasalah" in p.locator(".hitung").inner_text(), "rincian yang dilewati (email bermasalah)")
+    j = p.evaluate("() => { const s = document.querySelector('.tagbar.cepat').getBoundingClientRect(), a = document.querySelector('.tagbar.cepat').previousElementSibling.getBoundingClientRect(); return Math.round(s.top - a.bottom); }")
+    cek(j >= 12, f"tata letak: pilihan Cepat berjarak {j} px dari Kelompok penerima")
     shot(p, "05_kirim")
+    # Non-alumni & kolega luar negeri terpisah
+    kel = lambda k: (p.locator(".field", has_text="Kelompok penerima").locator("select").select_option(k), p.wait_for_timeout(1300))
+    n = lambda: int(p.locator(".hitung-angka b").inner_text().replace(".", ""))
+    ok_mail = "private.sg_email_ok(email) and aktif and not exists (select 1 from sigma.berhenti b where b.email = m.email)"
+    kel("kolega")
+    cek(n() == 5 == db(f"select count(distinct email) from sigma.mitra m where kategori = 'Kolega Luar Negeri' and {ok_mail}")[0][0], "kirim: kelompok Kolega luar negeri = 5 kolega saja")
+    p.locator(".multi summary", has_text="Institusi").click(); p.locator(".multi .cek", has_text="Uji University").locator("input").check(); p.wait_for_timeout(1300)
+    cek(n() == 1, "kirim: kolega bisa disaring per institusi")
+    shot(p, "05b_kirim_kolega")
+    kel("mitra")
+    cek(n() == db(f"select count(distinct email) from sigma.mitra m where kategori <> 'Kolega Luar Negeri' and {ok_mail}")[0][0], f"kirim: Non-alumni = {n()} tanpa kolega luar negeri (kategori baru ikut)")
+    p.locator(".multi summary", has_text="Lingkup").click(); p.locator(".multi .cek", has_text="Luar Negeri").locator("input").check(); p.wait_for_timeout(1300)
+    cek(n() == 1 and "Kolega" not in p.locator(".multi", has_text="Kategori").inner_text(), "kirim: Non-alumni + Luar Negeri = 1 kontak lama, tidak lagi tercampur kolega")
+    kel("alumni"); p.locator(".tagbar .chip", has_text="Produktif").click(); p.wait_for_timeout(1200)
     p.locator(".mode-opsi", has_text="BCC massal").click(); p.wait_for_timeout(900)
     p.locator(".kirim-ringkas .btn-gold").click()
     setuju(p, "BCC massal")
@@ -225,6 +312,7 @@ with sync_playwright() as pw:
     cek(p.locator("#app table.data tbody tr").count() == 10 and "1–10 dari 46" in p.locator("#app .pager").inner_text(), "ukuran halaman 10")
     p.locator("#app .pager .pages button", has_text="2").first.click(); ready(p)
     cek("11–20 dari 46" in p.locator("#app .pager").inner_text(), "halaman 2")
+    cek(jarak_paging(p) >= 12, "tata letak: paging Riwayat berjarak dari tepi kartu")
     p.locator("#app .toolbar input[type=search]").fill("Idul Fitri"); p.locator("#app .toolbar input[type=search]").press("Enter"); ready(p)
     p.locator("#app table.data tbody tr", has_text="GAGAL").first.click()
     p.wait_for_selector("#gagalLama:not(:empty)", timeout=8000)
@@ -270,6 +358,14 @@ with sync_playwright() as pw:
     cek(db("select count(*) from sigma.kirim where email = %s", THL)[0][0] == 1, "kirim uji: 1 penerima (email THL)")
     go(p, "#/riwayat")
     cek("Kirim uji ke krishna" in p.locator("#app").inner_text(), "riwayat memuat kirim uji")
+    # THL mengirim ke kolega: penerima tersimpan hanya kategori Kolega Luar Negeri
+    go(p, "#/kirim")
+    p.locator(".kirim-grid select").first.select_option(index=1)
+    p.locator(".field", has_text="Kelompok penerima").locator("select").select_option("kolega"); p.wait_for_timeout(1300)
+    p.locator(".kirim-ringkas .btn-gold").click(); setuju(p, "5 — Kolega luar negeri")
+    cek("masuk antrean" in toast(p), "THL mengirim broadcast ke kolega luar negeri")
+    penerima = {r[0] for r in db("select k.email from sigma.kirim k join sigma.broadcast b on b.id = k.broadcast_id where b.ringkasan = 'Kolega luar negeri'")}
+    cek(penerima == {r[0] for r in db("select email from sigma.mitra where kategori = 'Kolega Luar Negeri'")} and len(penerima) == 5, "antrean kirim berisi tepat 5 kolega, tanpa kontak lain")
     p.context.close()
 
     # ================================================================== tanpa akses / tanpa sesi / tautan lama

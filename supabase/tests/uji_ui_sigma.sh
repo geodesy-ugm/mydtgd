@@ -1,9 +1,9 @@
 #!/bin/bash
 # Uji UI SIGMA v2: DB uji (db_sigma.sh) → emulator PostgREST → Chrome headless (uji_ui_sigma.py).
-# Folder sigma_v2/ = isi baru folder sigma/ di server (dipakai sebelum menggantikan sigma/ lama).
+# Sumber: folder sigma/ (ganti dengan SIGMA_SRC=<folder> bila menguji salinan lain).
 cd "$(dirname "$0")/../.." || exit 1
 bash supabase/tests/db_sigma.sh || exit 1
-SRC=${SIGMA_SRC:-sigma_v2}
+SRC=${SIGMA_SRC:-sigma}
 W=/home/claude/web_sigma; rm -rf "$W"; mkdir -p "$W"
 cp -r js assets index.html "$W"/ 2>/dev/null; cp -r "$SRC" "$W/sigma"
 sed -i 's#https://gijdcrfrdhohenujudgc.supabase.co#http://localhost:8787#' "$W/js/mydtgd-auth.js"

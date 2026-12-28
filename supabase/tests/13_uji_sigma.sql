@@ -224,4 +224,18 @@ reset role;
 select pg_temp.cek((select html from sigma.newsletter where drive_file_id = '1vI1md-3PkaZ0v6oXgYk4vUtw-uji') !~* 'script|gtag', 'draf lama: skrip gtag dibuang');
 select pg_temp.cek((select html from sigma.newsletter where drive_file_id = '1HZ3PiPGPIOF8ZJ3SJ-uji') like '%https://sms.ft.ugm.ac.id/dtgd/sigma/template/cover_newsletter.png%{{TAUTAN_BERHENTI}}%'
   and (select html from sigma.newsletter where drive_file_id = '1HZ3PiPGPIOF8ZJ3SJ-uji') not like '%github.io%', 'draf lama: gambar github.io → server departemen, tautan Google Form → halaman berhenti');
+
+-- 7. kategori "Kolega Luar Negeri" (28 Des 2026): dipindah lewat impor "perbarui", terpisah dari Non-alumni saat kirim ------------
+select pg_temp.sebagai(:SU);
+select pg_temp.cek((sigma.impor_kontak('mitra', '[{"kategori":"Umum","nama":"Prof. Uji Satu","email":"satu@uji.example.edu","lingkup":"Luar Negeri","lokasi":"Uji University"},{"kategori":"Umum","nama":"Dr. Uji Dua","email":"dua@uji.example.jp","lingkup":"Luar Negeri"}]') ->> 'ditambah')::int = 2,
+  'impor 2 kolega dengan kategori Umum');
+select pg_temp.cek((sigma.hitung_sasaran('{"kelompok":"mitra","lingkup":["Luar Negeri"]}') ->> 'kirim')::int = 3, 'sebelum dipisah: Luar Negeri = 2 kolega + 1 kontak lama');
+select pg_temp.cek((sigma.impor_kontak('mitra', '[{"kategori":"Kolega Luar Negeri","nama":"Prof. Uji Satu","email":"satu@uji.example.edu"},{"kategori":"Kolega Luar Negeri","nama":"Dr. Uji Dua","email":"dua@uji.example.jp"}]', false) ->> 'dilewati')::int = 2,
+  'impor ulang tanpa "perbarui": dilewati');
+select pg_temp.cek((sigma.impor_kontak('mitra', '[{"kategori":"Kolega Luar Negeri","nama":"Prof. Uji Satu","email":"satu@uji.example.edu"},{"kategori":"Kolega Luar Negeri","nama":"Dr. Uji Dua","email":"dua@uji.example.jp"}]', true) ->> 'diperbarui')::int = 2,
+  'impor ulang + "perbarui": pindah kategori');
+select pg_temp.cek((sigma.hitung_sasaran('{"kelompok":"mitra","kategori":["Kolega Luar Negeri"]}') ->> 'kirim')::int = 2, 'sasaran kolega luar negeri = 2 saja');
+select pg_temp.cek((sigma.hitung_sasaran('{"kelompok":"mitra","kategori":["Lainnya","Mahasiswa","Sekolah","Siswa","Umum"],"lingkup":["Luar Negeri"]}') ->> 'kirim')::int = 1,
+  'sasaran Non-alumni Luar Negeri = 1 (tanpa kolega)');
+reset role;
 select 'SEMUA UJI SIGMA LULUS';
