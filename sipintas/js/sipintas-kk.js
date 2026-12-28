@@ -461,16 +461,17 @@
             [...sel.options].forEach((op) => { op.disabled = !!op.value && op.value !== sel.value && dipakai.includes(op.value); });
           });
         });
-        const belum = daftarSoal.filter((x) => !jumlah[x.kode]).map((x) => x.kode);
+        // Penguji hanya memilih sebagian soal, jadi yang tidak dipilih ditulis "tidak diujikan" (bukan "belum": ujiannya sudah tuntas).
+        // Selama belum ada soal yang dicatat, kartunya tanpa keterangan.
+        const tidak = daftarSoal.filter((x) => !jumlah[x.kode]).map((x) => x.kode);
         daftarSoal.forEach((x) => {
           const n = jumlah[x.kode] || 0;
-          hitungSoal[x.kode].textContent = n ? `diujikan ke ${n} mhs` : "belum diujikan";
-          hitungSoal[x.kode].className = "kk-soal-n " + (n ? "ok" : "belum");
-          hitungSoal[x.kode].parentElement.classList.toggle("belum", !n);
+          hitungSoal[x.kode].textContent = n ? `diujikan ke ${n} mhs` : dicatat.size ? "tidak diujikan" : "";
+          hitungSoal[x.kode].classList.toggle("ok", n > 0);
         });
         panelSoal.querySelector(".kk-soal-ringkas").textContent = !dicatat.size
           ? "Belum ada soal pilihan yang dicatat di kelompok ini."
-          : `Dicatat untuk ${dicatat.size} dari ${dinilai.length} mahasiswa aktif.` + (belum.length ? ` Belum diujikan di kelompok ini: ${belum.join(", ")}.` : " Semua soal pilihan sudah diujikan.");
+          : `Dicatat untuk ${dicatat.size} dari ${dinilai.length} mahasiswa aktif.` + (tidak.length ? ` Tidak diujikan di kelompok ini: ${tidak.join(", ")}.` : " Semua soal pilihan sudah diujikan.");
       }
       function bacaPilihan() {
         if (!butirPilihan.length) return null;

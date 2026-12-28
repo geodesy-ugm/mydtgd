@@ -412,9 +412,11 @@ with sync_playwright() as pw:
     pt.goto(BASE + f"#/kk/nilai/{pen_pt}"); ready(pt)
     pt.wait_for_selector(".kk-soal-panel")
     panel = pt.locator(".kk-soal-panel")
-    cek(panel.locator(".kk-soal-daftar li").count() == 4 and panel.locator(".kk-soal-daftar li.belum").count() == 4
-        and "Setting satuan dan setting pengukuran" in panel.inner_text() and "Belum ada soal pilihan yang dicatat" in panel.inner_text(),
-        "panel soal pilihan: 4 soal (a-d) tampil, semua belum diujikan")
+    ket_soal = lambda p=pt: [x.strip() for x in p.locator(".kk-soal-panel .kk-soal-n").all_inner_texts()]
+    tinggi_panel = panel.bounding_box()["height"]
+    cek(panel.locator(".kk-soal-daftar li").count() == 4 and "Setting satuan dan setting pengukuran" in panel.inner_text()
+        and "Belum ada soal pilihan yang dicatat" in panel.inner_text() and ket_soal() == [""] * 4,
+        "panel soal pilihan: 4 soal (a-d) tampil, tanpa keterangan selama belum ada yang dicatat")
     teks_pt = pt.locator("#app").inner_text()
     cek("Ujian Praktik" in teks_pt and "Pre-test" not in teks_pt, "formulir: komponen bernama Ujian Praktik (bukan Pre-test)")
     sel = pt.locator("select.kk-soal")
@@ -424,8 +426,12 @@ with sync_playwright() as pw:
     sel.nth(3).select_option("c")          # mhs 1 soal 2 (baris butir 3, kolom mhs 1)
     sel.nth(1).select_option("b")          # mhs 2 soal 1
     teks = panel.inner_text()
-    cek("Belum diujikan di kelompok ini: d" in teks and "diujikan ke 1 mhs" in teks and panel.locator(".kk-soal-daftar li.belum").count() == 1,
-        "panel memperbarui: a, b, c diujikan; d belum diujikan")
+    # soal yang tidak dipilih = "tidak diujikan" dengan warna biasa: ujian sudah tuntas, bukan peringatan (masukan 28 Des 2026)
+    netral = panel.evaluate("""e => { const li = [...e.querySelectorAll('.kk-soal-daftar li')], w = (x, sifat) => getComputedStyle(x)[sifat];
+        return w(li[3], 'borderTopColor') === w(li[0], 'borderTopColor') && w(li[3].querySelector('.kk-soal-n'), 'color') === w(e.querySelector('.muted'), 'color'); }""")
+    cek("Tidak diujikan di kelompok ini: d." in teks and ket_soal() == ["diujikan ke 1 mhs"] * 3 + ["tidak diujikan"] and "belum diujikan" not in teks.lower()
+        and netral and panel.bounding_box()["height"] == tinggi_panel,
+        "panel memperbarui: a, b, c diujikan; d tidak diujikan (warna biasa), tabel di bawahnya tidak bergeser")
     rows = pt.locator(".kk-matrix tbody tr")
     rows.nth(0).locator("input").first.fill("85")
     pt.click("button:has-text('Simpan draf')")
@@ -434,7 +440,7 @@ with sync_playwright() as pw:
            "join core.mahasiswa m on m.orang_id = x.mahasiswa_id where x.penilaian_id = %s", pen_pt)[0][0]
         == "23/999201/TK/99201:2a,23/999201/TK/99201:3c,23/999202/TK/99202:2b", "DB: soal pilihan tersimpan per mahasiswa per butir")
     pt.wait_for_selector("select.kk-soal")
-    cek(pt.locator("select.kk-soal").nth(3).input_value() == "c" and "Belum diujikan di kelompok ini: d" in pt.locator(".kk-soal-panel").inner_text(),
+    cek(pt.locator("select.kk-soal").nth(3).input_value() == "c" and "Tidak diujikan di kelompok ini: d." in pt.locator(".kk-soal-panel").inner_text(),
         "setelah dimuat ulang: pilihan & ringkasan tetap")
     shot(pt, "11b_pretest_soal_pilihan")
     pt.locator("select.kk-soal").nth(1).select_option("")   # hapus pilihan mhs 2
