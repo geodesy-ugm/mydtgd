@@ -6,8 +6,10 @@ tampilan ponsel → batas akses (admin skripsi, mahasiswa).
 Jalankan: DB "t" = tests/db_semua.sh (semua migrasi, tanpa uji 04), web = tests/siapkan_web_uji.sh /home/claude/web,
 emulator: python3 tests/pgrest_mini.py /home/claude/web 8787. Berkas uji lokasi: GEO (lokasi_utm49s/ha/ganda .geojson, .parquet).
 19 Des 2026: + soal pilihan Ujian Praktik/eks Pre-test (DYN) dan unduh set lokasi GeoJSON/GeoParquet (diunggah ulang).
+27 Des 2026: + Peta Lokasi untuk seluruh dosen (3c, ponsel, batas akses) dan set lokasi hasil suntingan disimpan ulang
+(kelompok harus tetap di lokasinya). Ubin peta dasar diganti gambar kosong agar uji tidak bergantung internet.
 """
-import base64, json, os, uuid
+import base64, json, os, re, uuid
 import psycopg2
 from playwright.sync_api import sync_playwright
 
@@ -19,6 +21,13 @@ errors, ok = [], []
 def db(sql, *a):
     with psycopg2.connect("host=/tmp port=54329 user=postgres dbname=t") as c, c.cursor() as k:
         k.execute(sql, a); return k.fetchall() if k.description else None
+
+
+def sebagai(email, sql, *a):
+    """RPC sebagai seseorang (langsung ke DB), untuk menyiapkan data."""
+    with psycopg2.connect("host=/tmp port=54329 user=postgres dbname=t") as c, c.cursor() as k:
+        k.execute("select set_config('request.jwt.claims', %s, true)", (json.dumps({"email": email}),)); k.execute(sql, a)
+        return k.fetchall() if k.description else None
 
 
 def jwt(email):
@@ -33,9 +42,14 @@ def sesi(email, nama):
                      "user_metadata": {"full_name": nama}, "app_metadata": {"provider": "google"}}}
 
 
+UBIN = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mM8c+bMfwAGgAL+gA3DxQAAAABJRU5ErkJggg==")   # PNG 1x1
+
+
 def page_as(browser, email, nama, w=1280, h=900):
     ctx = browser.new_context(viewport={"width": w, "height": h}, accept_downloads=True)
+    ctx.route(re.compile(r"arcgisonline\.com|tile\.openstreetmap\.org"), lambda r: r.fulfill(body=UBIN, content_type="image/png"))
     ctx.add_init_script("localStorage.setItem('mydtgd.sb.session', %s);" % json.dumps(json.dumps(sesi(email, nama))))
+    ctx.add_init_script("window.__jalan=0;{const f=window.fetch;window.fetch=(...a)=>{window.__jalan++;return f(...a).finally(()=>{window.__jalan--;});};}")   # banyaknya permintaan yang sedang berjalan, untuk tenang()
     p = ctx.new_page()
     p.on("console", lambda m: m.type == "error" and errors.append(f"[{email}] console: {m.text}"))
     p.on("pageerror", lambda e: errors.append(f"[{email}] pageerror: {e}"))
@@ -51,6 +65,11 @@ def shot(p, name, full=True):
 def ready(p):
     p.wait_for_function("!document.querySelector('#app .loading-screen')", timeout=15000)
     p.wait_for_timeout(250)
+
+
+def tenang(p):
+    """Tunggu sampai tidak ada permintaan ke server selama 150 ms: daftar disegarkan setelah menyimpan, dan penyegaran itu mengosongkan pilihan yang belum dikirim."""
+    p.evaluate("() => new Promise((ya) => { let sejak = performance.now(); const cek = () => { const t = performance.now(); if (window.__jalan) sejak = t; t - sejak > 150 ? ya() : setTimeout(cek, 25); }; cek(); })")
 
 
 def toast(p):
@@ -140,6 +159,10 @@ with sync_playwright() as pw:
     cek(db("select count(*) from sipintas.v_kk_anggota a join sipintas.kk_periode p on p.id = a.periode_id where p.kode = '2026/2027'")[0][0] == 5, "5 anggota di DB")
     cek(db("select nama from core.orang o join core.mahasiswa m on m.orang_id = o.id where m.nim = '23/999203/TK/99203'")[0][0] == "Uji; Tiga", "sel bertanda kutip berisi ; terbaca utuh")
 
+    # unggahan pertama menetapkan tim polut (diuji di uji_ui_kk_polut.py); dilepas di sini supaya alur di bawah berlaku untuk kelompok tanpa polut
+    lepas = sebagai("sigitm@ugm.ac.id", """select sipintas.kk_kelola_anggota(a.kelompok_id, 'polut', jsonb_build_object('mahasiswa_id', a.mahasiswa_id, 'polut', false)) from sipintas.kk_anggota a where a.polut""")
+    cek(len(lepas) == 2 and db("select count(*) from sipintas.kk_anggota where polut")[0][0] == 0, "2 tim polut dari unggahan CSV dilepas")
+
     # ---- atur penilai interaktif
     a.wait_for_timeout(1500); ready(a)
     a.click(".tabs button:has-text('Atur penilai')"); a.wait_for_selector("table.kk-penilai")
@@ -174,6 +197,10 @@ with sync_playwright() as pw:
         "kartu komponen tertutup: lencana 'Belum dibuka' + tombol 'Lihat rubrik'")
     cek("belum dibuka oleh admin" in t0.inner_text("body"), "pesan kepala: penilaian belum dibuka admin")
     shot(t0, "08a_dosen_belum_dibuka")
+    t0.click("#subNav a:has-text('Peta Lokasi')"); t0.wait_for_selector(".page-head h1:has-text('Peta Lokasi Kemah Kerja')")
+    teks = t0.locator("#app").inner_text()
+    cek("Peta lokasi Kemah Kerja 2026/2027 belum disiapkan" in teks and "setelah admin Kemah Kerja memasang lokasinya" in teks and t0.locator(".kk-peta").count() == 0,
+        "Peta Lokasi: periode tanpa set lokasi → keterangan, bukan galat")
     t0.context.close()
 
     # ---- kelola anggota tanpa unggah ulang: tambah → pindah (kelompok baru) → tukar → kembalikan → keluarkan → hapus kelompok
@@ -208,17 +235,19 @@ with sync_playwright() as pw:
     dl.locator("tr.prgg-edit button:text-is('Simpan data')").click()
     cek("diperbarui" in toast(a) and db("select o.nama from core.orang o join core.mahasiswa m on m.orang_id = o.id where m.nim = '23/999206/TK/99206'")[0][0] == "Uji Enam Diubah",
         "ubah nama mahasiswa yang dibuat KK")
+    tenang(a)
     sel_t = dl.locator("select[aria-label='Tukar dengan']")
     sel_t.select_option(label=sel_t.locator("option", has_text="99205").inner_text())
-    dl.locator("button:has-text('Tukar')").click(); toast(a)
+    dl.locator("button:has-text('Tukar')").click(); toast(a); tenang(a)
     a.wait_for_selector("#dialog[open] button[aria-label='Ubah 23/999205/TK/99205']")
     n_baris(2)
     dl.locator(".dlg-foot button:has-text('Tutup')").click(); ready(a)
     a.wait_for_selector("table.kk-progres button.kk-kel")
     a.locator("table.kk-progres button.kk-kel", has_text="Kel 3").click()
     a.wait_for_selector("#dialog[open] button[aria-label='Keluarkan 23/999206/TK/99206']")
+    tenang(a)   # dialog menyegarkan daftar anggota sekali setelah terbuka
     dl.locator("button[aria-label='Keluarkan 23/999206/TK/99206']").click()
-    dl.locator("button[aria-label='Keluarkan 23/999206/TK/99206']").click()
+    dl.locator("button[aria-label='Keluarkan 23/999206/TK/99206']:has-text('Yakin keluarkan?')").click()
     cek("dikeluarkan" in toast(a), "keluarkan anggota (klik dua kali untuk konfirmasi)")
     a.wait_for_selector("#dialog[open] td:has-text('Belum ada anggota')")
     a.click("#dialog[open] .dlg-foot button:has-text('Hapus kelompok')")
@@ -316,7 +345,13 @@ with sync_playwright() as pw:
         b1 = a.locator(".kk-lokasi-tabel tbody tr").first.locator("td").all_inner_texts()
         cek(cek_crs in teks and "hektare" in teks and b1[:4] == ["0", "A", "2,89", "28.900"], f"unggah ulang {os.path.basename(f_up)}: 30 poligon, {cek_crs}, luas ha terdeteksi")
     shot(a, "08c_unduh_lokasi")
-    a.locator(".kk-unggah button:has-text('Hapus')").first.click() if a.locator(".kk-unggah button:has-text('Hapus')").count() else None
+    a.fill(".kk-unggah input[placeholder^='mis.']", "Lokasi uji 2026 (revisi)")
+    a.click("button:has-text('Simpan ke server')")
+    cek("30 poligon tersimpan; 2 kelompok otomatis terhubung" in toast(a), "hasil unduhan disimpan sebagai set baru: 2 kelompok otomatis terhubung")
+    ready(a); a.wait_for_selector(".kk-lokasi-daftar select")
+    cek(db("select string_agg(k.no || ':' || k.lokasi, ',' order by k.no) from sipintas.kk_kelompok k join sipintas.kk_periode p on p.id = k.periode_id "
+           "join sipintas.kk_lokasi l on l.id = k.lokasi_id and l.set_id = p.lokasi_set_id join sipintas.kk_lokasi_set s on s.id = l.set_id "
+           "where p.kode = '2026/2027' and s.nama = 'Lokasi uji 2026 (revisi)'")[0][0] == "1:C,2:B", "DB: kelompok 1 tetap di C, 2 tetap di B, pada poligon set baru")
 
     # komponen dibuka
     a.click(".tabs button:has-text('Komponen')"); a.wait_for_selector(".kk-switch")
@@ -407,6 +442,83 @@ with sync_playwright() as pw:
     cek(db("select count(*) from sipintas.kk_pilihan where penilaian_id = %s", pen_pt)[0][0] == 2, "pilihan dikosongkan → terhapus (opsional)")
     pt.context.close()
 
+    # ---------- 3c. Peta Lokasi (hanya-baca) untuk seluruh dosen, termasuk yang tidak menilai KK
+    em_lps, nm_lps = db("""select o.email, o.nama from core.dosen d join core.orang o on o.id = d.orang_id where d.status in ('Aktif', '') and o.aktif
+        and not exists (select 1 from sipintas.kk_penilaian p where p.penilai_id = d.orang_id)
+        and not exists (select 1 from core.akses x where x.orang_id = d.orang_id) order by o.email limit 1""")[0]
+    menu = lambda p: p.locator("#subNav a").all_inner_texts()
+    def buka_peta(p):
+        p.goto(BASE + "#/kk/peta"); p.wait_for_selector(".kk-peta-dosen .leaflet-tooltip", timeout=15000); p.wait_for_timeout(500)
+    def popup(p, kode):
+        p.wait_for_function("k => { const e = document.querySelectorAll('.kk-peta-dosen .leaflet-popup-content'); return e.length === 1 && e[0].innerText.includes('Lokasi ' + k + '\\n'); }", arg=kode, timeout=8000)
+        p.wait_for_timeout(400)
+        return re.sub(r"\s+", " ", p.locator(".leaflet-popup-content").inner_text())
+    baris = lambda p, kode: p.locator(f".kk-peta-daftar tbody tr:has(button[aria-label='Tampilkan lokasi {kode} di peta'])")
+    terpilih = lambda p: p.locator(".kk-peta-daftar tr.pilih button.kk-kel").all_inner_texts()
+    g = page_as(br, em_lps, nm_lps)
+    g.goto(BASE + "#/kk"); ready(g)
+    cek(menu(g) == ["Penilaian Saya", "Peta Lokasi", "Monitoring Progress"], f"dosen tanpa tugas KK ({em_lps}): submenu Penilaian Saya, Peta Lokasi, Monitoring Progress")
+    g.click("#subNav a:has-text('Peta Lokasi')"); g.wait_for_selector(".kk-peta-dosen .leaflet-tooltip"); g.wait_for_timeout(500)
+    cek(g.locator("#subNav a.active").inner_text() == "Peta Lokasi" and "30 lokasi, 2 sudah ditempati kelompok." in g.locator(".page-head").inner_text(),
+        "Peta Lokasi: menu aktif, 30 lokasi, 2 sudah ditempati kelompok")
+    kepala = [x.upper() for x in g.locator(".kk-peta-daftar th").all_inner_texts()]
+    isi = [[c.strip() for c in tr.split("\t")] for tr in g.locator(".kk-peta-daftar tbody tr").evaluate_all("els => els.map(e => [...e.cells].map(c => c.innerText).join('\\t'))")]
+    cek(kepala == ["ID", "LOKASI", "LUAS", "KELOMPOK", "PROGRES"] and len(isi) == 30
+        and isi[:3] == [["0", "A", "2,89 ha", "Belum", ""], ["1", "B", "2,89 ha", "Kel 2", ""], ["2", "C", "2,89 ha", "Kel 1", ""]] and isi[-1][:2] == ["29", "AD"]
+        and g.locator(".kk-peta-daftar a.kk-p3").evaluate_all("els => els.map(e => e.getAttribute('aria-label').split(':')[0])") == ["Progres kelompok 2", "Progres kelompok 1"],
+        "daftar: ID, lokasi (A … AD), luas ha, kelompok, progres (tautan bagi lokasi yang sudah ditempati)")
+    label_ok = g.locator(".kk-peta-dosen .kk-label.ok").all_inner_texts()
+    cek(g.locator(".kk-peta-dosen path.leaflet-interactive").count() == 30 and sorted(x.split()[0] for x in label_ok) == ["B", "C"], f"peta: 30 poligon, B dan C berwarna terisi ({label_ok})")
+    shot(g, "11c_peta_lokasi")
+    baris(g, "C").click()
+    pt_c = popup(g, "C")
+    cek("ID 2" in pt_c and "Luas 2,89 ha (28.900 m²)" in pt_c and "Kelompok 1" in pt_c and "Shift 1 — Shift 2 — Shift 3 — Lihat progres kelompok" in pt_c and terpilih(g) == ["C"],
+        f"klik baris → popup lokasi ({pt_c.replace(chr(10), ' ')}), baris disorot")
+    shot(g, "11d_peta_lokasi_popup", full=False)
+    g.locator(".leaflet-popup-close-button").click(); g.wait_for_timeout(300)
+    cek(terpilih(g) == [], "popup ditutup → sorotan baris hilang")
+    baris(g, "D").locator("button.kk-kel").focus(); g.keyboard.press("Enter")
+    pt_d = popup(g, "D")
+    cek("Kelompok Belum ditetapkan" in pt_d and "rogres" not in pt_d and terpilih(g) == ["D"], "papan ketik (Enter) → popup lokasi tanpa kelompok: Belum ditetapkan")
+    baris(g, "E").click(); g.wait_for_timeout(60); baris(g, "AD").click()
+    popup(g, "AD"); g.wait_for_timeout(600)
+    cek(terpilih(g) == ["AD"] and g.locator(".leaflet-popup").count() == 1, "dua klik cepat → hanya lokasi terakhir yang terbuka")
+    lihat = g.locator(".kk-peta-daftar").evaluate("d => { const r = d.querySelector('tr.pilih').getBoundingClientRect(), k = d.getBoundingClientRect(); return r.top >= k.top - 1 && r.bottom <= k.bottom + 1; }")
+    cek(lihat, "baris lokasi terpilih digulir ke dalam pandangan daftar")
+    g.reload(); g.wait_for_selector(".kk-peta-dosen .leaflet-tooltip"); g.wait_for_timeout(600)
+    titik = g.evaluate("""() => { const e = [...document.querySelectorAll('.kk-peta-dosen .kk-label')].find(x => x.innerText.trim().startsWith('B')).getBoundingClientRect(); return [e.left + e.width / 2, e.top + e.height / 2]; }""")
+    g.mouse.click(*titik)
+    cek("Kelompok 2" in popup(g, "B") and terpilih(g) == ["B"], "klik poligon di peta → popup dan baris yang sama")
+    teks = g.locator("#app").inner_text()
+    cek(g.locator("#app input, #app select, #app textarea").evaluate_all("els => els.filter(e => !e.closest('.leaflet-control-layers')).length") == 0
+        and not re.search(r"[Uu]nggah|[Uu]nduh|Simpan|23/9992|Uji (Satu|Dua|Empat|Lima)", teks), "hanya-baca: tanpa unggah, unduh, isian; tanpa nama/NIM mahasiswa")
+    # dua periode punya peta → pilihan periode tampil dan diingat; bawaan tetap periode yang berjalan
+    db("update sipintas.kk_periode set lokasi_set_id = (select lokasi_set_id from sipintas.kk_periode where kode = '2026/2027') where kode = '2025/2026'")
+    buka_peta(g); g.reload(); g.wait_for_selector(".kk-peta-dosen .leaflet-tooltip")
+    pil = g.locator("select[aria-label='Periode Kemah Kerja']")
+    cek(pil.locator("option").count() == 2 and "2026/2027" in pil.locator("option:checked").inner_text(), "dua periode berpeta: pilihan periode, bawaan 2026/2027")
+    pil.select_option(index=[i for i, o in enumerate(pil.locator("option").all_inner_texts()) if "2025/2026" in o][0])
+    g.wait_for_function("/Kelompok belum ditetapkan oleh admin/.test(document.querySelector('.page-head')?.innerText)"); g.wait_for_selector(".kk-peta-dosen .leaflet-tooltip")
+    cek(g.locator(".kk-peta-dosen .kk-label.ok").count() == 0 and g.locator(".kk-peta.leaflet-container").count() == 1, "ganti periode 2025/2026: 30 lokasi, kelompok belum ditetapkan")
+    g.reload(); g.wait_for_selector(".kk-peta-dosen .leaflet-tooltip")
+    cek("2025/2026" in g.locator("select[aria-label='Periode Kemah Kerja'] option:checked").inner_text(), "pilihan periode peta diingat setelah dimuat ulang")
+    db("update sipintas.kk_periode set lokasi_set_id = null where kode = '2025/2026'")
+    g.reload(); g.wait_for_selector(".page-head h1:has-text('Peta Lokasi')"); g.wait_for_timeout(800)
+    cek("Peta lokasi Kemah Kerja 2025/2026 belum disiapkan" in g.locator("#app").inner_text() and g.locator("select[aria-label='Periode Kemah Kerja'] option").count() == 2,
+        "peta periode terpilih dilepas admin → keterangan, periode berpeta tetap bisa dipilih")
+    g.context.close()
+    # pengelola: menu & peta sama; mode "Lihat sebagai dosen biasa" tetap memperlihatkan Peta Lokasi
+    ap = page_as(br, "sigitm@ugm.ac.id", "Sigit M"); buka_peta(ap)
+    cek(menu(ap) == ["Peta Lokasi", "Monitoring Progress", "Rekap Nilai", "Admin Kemah Kerja"] and ap.locator(".kk-peta-daftar tbody tr").count() == 30, "admin KK (tendik): Peta Lokasi di samping Rekap dan Admin")
+    ap.context.close()
+    pm = page_as(br, "herisutanta@ugm.ac.id", "Heri Sutanta"); buka_peta(pm)
+    cek(menu(pm)[:3] == ["Penilaian Saya", "Peta Lokasi", "Monitoring Progress"], f"pemantau KK: {menu(pm)}")
+    pm.click("#userTrigger"); pm.click("#btnModeDosen:has-text('Lihat sebagai dosen biasa')"); pm.wait_for_timeout(400)
+    pm.wait_for_selector(".kk-peta-dosen .leaflet-tooltip")
+    cek(menu(pm) == ["Penilaian Saya", "Peta Lokasi", "Monitoring Progress"] and pm.locator("#modeBanner").is_visible(), "mode pratinjau dosen biasa: Penilaian Saya, Peta Lokasi, Monitoring Progress")
+    shot(pm, "11e_peta_mode_dosen")
+    pm.context.close()
+
     # ---------- 4. Admin: buka kunci dari formulir
     pen = db("select v.id from sipintas.v_kk_penilaian v join sipintas.kk_periode p on p.id = v.periode_id where p.kode = '2026/2027' and v.kelompok_no = 1 and v.komponen_kode = 'shift1'")[0][0]
     a.goto(BASE + f"#/kk/nilai/{pen}"); ready(a)
@@ -447,15 +559,30 @@ with sync_playwright() as pw:
     m.goto(BASE + f"#/kk"); ready(m); shot(m, "16_ponsel_kartu")
     pen2 = db("select v.id from sipintas.v_kk_penilaian v join sipintas.kk_periode p on p.id = v.periode_id where p.kode = '2025/2026' and v.penilai_kode = 'DAT' limit 1")[0][0]
     m.goto(BASE + f"#/kk/nilai/{pen2}"); ready(m); shot(m, "17_ponsel_form", full=False)
+    buka_peta(m); shot(m, "18_ponsel_peta")
+    cek(m.evaluate("document.documentElement.scrollWidth") <= 390, "ponsel: Peta Lokasi tidak melebar ke samping")
+    baris(m, "V").locator("button.kk-kel").scroll_into_view_if_needed(); baris(m, "V").click(); popup(m, "V")
+    kotak = m.locator(".leaflet-popup").bounding_box()
+    cek(kotak["y"] >= 0 and kotak["y"] + kotak["height"] <= 844 and kotak["x"] >= 0 and kotak["x"] + kotak["width"] <= 390, "ponsel: ketuk baris → halaman kembali ke peta, popup terlihat utuh")
+    shot(m, "19_ponsel_peta_popup", full=False)
 
     # ---------- 7. Batas akses
     s = page_as(br, "helmy@ugm.ac.id", "Helmy")
     s.goto(BASE + "#/kk/admin"); ready(s)
     cek("Tidak diizinkan" in s.locator("#app").inner_text(), "admin skripsi tidak bisa membuka admin KK")
+    s.goto(BASE + "#/kk/peta"); s.wait_for_selector("text=Belum ada akses Peta Lokasi")
+    cek("Peta Lokasi" not in menu(s) and s.locator(".kk-peta").count() == 0, "admin skripsi (tendik): tanpa menu dan ditolak di Peta Lokasi")
     mh = db("select o.email from core.orang o join sipintas.kk_anggota a on a.mahasiswa_id = o.id where o.email is not null limit 1")[0][0]
     x = page_as(br, mh, "Mahasiswa")
     x.goto(BASE + "#/kk"); ready(x)
     cek("Belum ada akses" in x.locator("#app").inner_text() or "tidak memiliki peran" in x.locator("#app").inner_text(), "mahasiswa tidak punya akses KK")
+    x.goto(BASE + "#/kk/peta"); x.wait_for_timeout(600); ready(x)
+    cek("Belum ada akses" in x.locator("#app").inner_text() and x.locator(".kk-peta").count() == 0 and "Peta Lokasi" not in menu(x), "mahasiswa ditolak di Peta Lokasi")
+    db("""with o as (insert into core.orang (email, nama) values ('uji.tamu.kk@contoh.ac.id', 'Uji Tamu KK') on conflict do nothing returning id)
+          insert into core.tamu (orang_id, instansi, berlaku_sampai) select id, 'Kampus Lain', current_date + 30 from o""")
+    tm = page_as(br, "uji.tamu.kk@contoh.ac.id", "Uji Tamu KK")
+    tm.goto(BASE + "#/kk/peta"); tm.wait_for_timeout(600); ready(tm)
+    cek("Belum ada akses" in tm.locator("#app").inner_text() and tm.locator(".kk-peta").count() == 0 and "Peta Lokasi" not in menu(tm), "penguji tamu ditolak di Peta Lokasi")
     br.close()
 
 print(f"\n{len(ok)} pemeriksaan lulus")

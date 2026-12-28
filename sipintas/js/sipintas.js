@@ -473,6 +473,7 @@
     if (MODUL_V2.includes(modul)) {
       const items = [];
       if (isDosen) items.push([R(), "Penilaian Saya", seksi === "penilaian"]);
+      if (modul === "kk" && KK && KK.bolehPeta()) items.push([R("/peta"), "Peta Lokasi", seksi === "peta"], [R("/monitoring"), "Monitoring Progress", seksi === "monitoring"]);   // seluruh dosen (27–28 Des 2026)
       if (isDosen && modul === "prgg") items.push([R("/tema"), "Tema PRGG", seksi === "tema"]);   // tema untuk Pendaftaran PRGG (Hub Mahasiswa)
       if (J.bimbinganHub && (isDosen || bolehPantauBimbingan())) items.push([R("/bimbingan"), "Bimbingan", seksi === "bimbingan"]);   // log bimbingan (Hub Mahasiswa)
       if (isPantau || (isDosen && REKAP_DOSEN.includes(modul))) items.push([R("/rekap"), "Rekap Nilai", seksi === "rekap"]);
@@ -4022,7 +4023,7 @@
       if (modK) {
         setJenis(parts[0]);
         const s = parts.slice(1);
-        renderNav(parts[0], s[0] === "admin" ? "admin" : s[0] === "rekap" ? "rekap" : s[0] === "tema" ? "tema" : "penilaian");
+        renderNav(parts[0], ["admin", "rekap", "tema", "peta", "monitoring"].includes(s[0]) ? s[0] : "penilaian");
         return await modK.route(s, params);
       }
       if (JENIS_V2.includes(parts[0])) {

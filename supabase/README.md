@@ -501,3 +501,88 @@ anggota), `sipintas.css` (`td.prgg-saya`, `tr.prgg-pilih`). Admin/pemantau tetap
 Uji: `tests/31_uji_prgg_rekap_dosen.sql` (22 pemeriksaan, dalam transaksi), `tests/uji_ui_prgg_rekap_dosen.py` (41, tanpa error
 konsol; setelah `db_semua.sh`); regresi 05 PRGG, 24 PRGG hub, UI PRGG (98; pemilih tab kini `.tabs > button` karena menu
 "Lainnya"), UI PRGG hub (54).
+
+## SIPINTAS KK — Peta Lokasi untuk seluruh dosen (27 Des 2026)
+
+`migrations/20261227000100_kk_peta_dosen.sql` (jalankan setelah `20261223001000_kk_nama_bobot_komponen.sql`; aman dijalankan ulang):
+- RPC `sipintas.kk_peta(p_periode_id)` = semua lokasi pada set periode itu (id, kode, luas m², GeoJSON) + **nomor** kelompok yang
+  menempatinya + daftar kelompok tanpa lokasi. Tanpa nama mahasiswa, penilai, status, atau nilai; RLS `kk_kelompok` tidak dilonggarkan.
+  Penjaga `private.kk_boleh_peta()`: dosen aktif, admin/pemantau KK, superadmin (penguji tamu, mahasiswa, tendik lain ditolak).
+- `kelompok.progres` diisi oleh migrasi Monitoring Progress (28 Des, bagian di bawah).
+- **Perbaikan** `kk_pakai_lokasi_set` (juga dipakai saat mengunggah set baru): dulu ganti set melepas lokasi SEMUA kelompok
+  (`dicocokkan` selalu 0). Kini kelompok pindah ke poligon berkode sama; hanya yang kodenya tidak ada di set baru yang dilepas.
+UI: KK → **Peta Lokasi** (`#/kk/peta`, di samping Penilaian Saya; `sipintas-kk.js` `viewPeta`, menu di `sipintas.js`): peta + daftar
+(ID, Lokasi, Luas, Kelompok, Progres), hanya-baca. Bawaan = periode berjalan; pilihan periode tampil bila lebih dari satu punya peta.
+Uji: `tests/04c_uji_kk_peta.sql` (40 pemeriksaan, dalam transaksi; ikut `tests/uji_kk_db.sh` = 142), `tests/uji_ui_kk.py` (103, tanpa
+error konsol; setelah `db_semua.sh`); regresi UI PRGG (98), PRGG rekap dosen (41), KP (102).
+
+## SIPINTAS KK — Monitoring Progress & presensi (28 Des 2026)
+
+Menggantikan spreadsheet *Progres Harian KK*. `migrations/20261228000100_kk_monitoring.sql` (jalankan setelah
+`20261227000100_kk_peta_dosen.sql`; aman dijalankan ulang):
+- Tabel: `kk_jadwal` (tanggal shift 1–3), `kk_presensi` (per mahasiswa per tanggal: H/T/S/I/A), `kk_kerangka` (Shift 1), `kk_detil`
+  (Shift 2), `kk_plot` dan `kk_uji_peta` (Shift 3). Progres dicatat per tanggal dengan angka **kumulatif**; catatan terbaru = keadaan sekarang.
+- Kolom terhitung di database: % KKH/KKV = rerata % titik poligon dan % titik cabang (tanpa cabang = % poligon saja); sudut |fs| < toleransi;
+  linier fl > 10.000; Δh rerata = (pergi − pulang)/2 (formulir memperingatkan bila tandanya sama); KKV |Δh rerata| < 12 mm √D; % plotting = titik terplot / titik detil terbaru.
+  Pratinjau di formulir memakai rumus yang sama (`persenUkur`, `dhRerata`): ubah keduanya bersamaan.
+- **Siapa boleh mengisi** (dijaga server, `private.kk_cek_isi`): dosen pembimbing (= penilai) kelompok itu di shift yang bertugas pada
+  tanggal catatan. Pekerjaan shift sebelumnya boleh dilanjutkan (detil di hari Shift 3 → dosen Shift 3), pekerjaan shift sesudahnya tidak.
+  Presensi: dosen mana pun yang bertugas di shift tanggal itu, untuk semua kelompok. Admin KK/superadmin: semua kelompok dan tanggal dalam jadwal.
+  Melihat: `private.kk_boleh_peta()` (sama dengan Peta Lokasi), termasuk nama, NIM, dan presensi mahasiswa. Periode dikunci: tidak ada yang bisa mengubah.
+- Tabel progres & presensi tanpa policy RLS (sengaja): dibaca dan ditulis hanya lewat RPC `kk_monitoring`, `kk_monitoring_kelompok`, `kk_presensi`,
+  `kk_simpan_progres`, `kk_hapus_progres`, `kk_simpan_uji_peta`, `kk_simpan_presensi`, `kk_atur_jadwal`. Semua perubahan tercatat di audit.
+- `kk_atur_jadwal`: bila ada catatan di luar jadwal baru, tidak menyimpan dan melaporkan jumlahnya; `p_hapus = true` menghapusnya lalu menyimpan.
+- **Hari pergantian** (`migrations/20261228001000_kk_pergantian_shift.sql`, jalankan setelah migrasi di atas): shift boleh beririsan, lazimnya hari terakhir
+  suatu shift = hari pertama shift berikutnya (27–31, 31–4, 4–8), asal mulai dan selesainya berurutan. Satu tanggal bisa milik dua shift
+  (`private.kk_shift_bertugas` → `{1,2}`): dosen kedua shift dapat mengisi, masing-masing sampai pekerjaan shift-nya; presensinya tetap satu per tanggal.
+  Di UI tanggal itu tampil sekali ("Shift 1 & 2"; `daftarTanggal`, `perShift`). Aturan urutan ada di server dan di dialog (`masalahJadwal`): ubah keduanya bersamaan.
+- `kk_peta` kini berisi `progres {s1, s2, s3, uji}`; `kk_hapus_kelompok` menolak kelompok yang sudah punya catatan progres.
+UI: `sipintas/js/sipintas-kk-monitoring.js` (baru; dimuat sebelum `sipintas-kk.js`): `#/kk/monitoring`, `#/kk/monitoring/presensi`,
+`#/kk/monitoring/<kelompok_id>`; tombol **Atur jadwal shift** di Admin → Kelompok & progres dan di halaman Monitoring. Di ponsel (≤ 760 px)
+submenu semua modul SIPINTAS kini turun baris, tidak digeser ke samping.
+Uji: `tests/04d_uji_kk_monitoring.sql` (141 pemeriksaan, termasuk hari pergantian dan pencocokan 28 kelompok KK 2025 tanpa data pribadi; ikut `tests/uji_kk_db.sh` = 284),
+`tests/uji_ui_kk_monitoring.py` (128) dan `tests/uji_ui_kk.py` (103), masing-masing setelah `db_semua.sh`; regresi UI PRGG (98), PRGG rekap dosen (41), KP (102).
+
+## SIPINTAS KK — Tim polut di Shift 1 (28 Des 2026)
+
+Penugasan penilainya dan aturan "siapa dinilai di baris mana" diperbarui di bagian berikutnya (satu penilai untuk seluruh tim polut).
+
+Tim polut (tim poligon utama) = satu utusan tiap kelompok yang di Shift 1 mengukur kerangka kontrol utama (GNSS jaring statik, waterpas) terpisah dari
+kelompoknya, sehingga Shift 1-nya dinilai dosen lain. `migrations/20261228002000_kk_tim_polut.sql` (jalankan setelah `20261228001000_kk_pergantian_shift.sql`;
+aman dijalankan ulang; kelompok tanpa polut, termasuk seluruh periode 2025/2026, dinilai persis seperti sebelumnya):
+- `kk_anggota.polut` = penanda, paling banyak satu anggota **aktif** per kelompok (indeks unik `kk_anggota_polut`). `kk_penilaian.polut` = baris penilaian Shift 1
+  khusus tim polut; kunci unik kini `(kelompok_id, komponen_id, polut)`. Butir dan bobotnya sama dengan Shift 1.
+- `kk_impor_kelompok`: kelompok yang belum punya polut dan belum dinilai Shift 1 → **orang pertama kelompok itu di file** (dikembalikan di `polut`, tampil di pratinjau).
+  Polut yang sudah ada tidak diubah oleh unggah ulang.
+- `kk_kelola_anggota` aksi `polut` (`{mahasiswa_id, polut, hapus_nilai}` → `private.kk_ganti_polut`): ditolak bila nilai Shift 1 kelompok itu sudah final; bila ada draf yang
+  tidak berlaku lagi, dikembalikan `perlu_konfirmasi` dan baru dihapus dengan `hapus_nilai = true`. Tukar anggota → penanda mengikuti posisi; pindah/keluar/mundur → ada peringatan.
+- `kk_kirim_polut(p_data, p_final, p_tanggal)` menyimpan nilai beberapa orang sekaligus (semua atau tidak sama sekali).
+- `v_kk_kartu` memberi penilai tim polut **satu kartu** untuk semua orangnya (pengingat portal ikut menghitungnya satu); `kk_rekap` dan `v_kk_rekap` + kolom `polut`.
+- Monitoring Progress tidak mencatat pekerjaan tim polut (belum ada formulirnya) dan kode dosen Shift 1 tetap dosen kelompok. Penilai tim polut dapat mengisi **presensi** selama Shift 1, bukan progres.
+- `eks_data` (Dashboard Eksekutif): beban KK dihitung per mahasiswa yang benar-benar dinilai dosen itu.
+UI: `#/kk/polut/<periode_id>?kel=<no>` (`viewPolut`, lima orang per halaman), kolom **Polut** di dialog kelompok,
+penanda "Tim polut" di kartu/formulir Shift 1–3, Rekap (saringan "Tim polut saja", kolom CSV terakhir), dan presensi. Formulir nilai kini satu perender (`formulirNilai`) untuk kelompok dan tim polut.
+Di ponsel tab Penilaian Saya memakai nama pendek (Shift 1, Shift 2, …) sehingga halaman tidak lagi melebar.
+Data awal KK 2026/2027 (25 nama) ditetapkan sekali lewat `_impor_lokal/25_tim_polut_kk_2026.sql` (data pribadi, tidak di-commit).
+Formulir Shift 1 lama yang masih terbuka di peramban dosen: skor untuk tim polut ditolak server dengan pesan "Muat ulang halaman", tidak ada yang tersimpan sebagian.
+`tests/uji_ui_skripsi_v3.py` (16) kini menunggu halaman berpindah dan keluar dengan kode 1 bila ada yang gagal (sebelumnya selalu 0).
+
+## SIPINTAS KK — Satu penilai untuk seluruh tim polut, opsional di Studio (28 Des 2026)
+
+`migrations/20261228003000_kk_polut_satu_penilai.sql` (jalankan setelah `20261228002000_kk_tim_polut.sql`; aman dijalankan ulang; nilai yang sudah ada tidak berubah):
+- `kk_komponen.penilai_polut_id` = dosen yang menilai **seluruh** tim polut di komponen itu; hanya `shift1` (harus ditentukan) dan `studio` (opsional). Baris `kk_penilaian` ber-`polut` tetap satu
+  per kelompok, supaya nilai dapat dikirim dan dibuka kuncinya per orang, tetapi penilainya mengikuti kolom ini: disamakan oleh trigger `trg_kk_komponen_polut` dan `trg_kk_anggota_samakan`
+  (`private.kk_samakan_polut`), juga saat orangnya diganti atau kelompok baru diunggah. Menulis penilai lain langsung ke barisnya ditolak.
+- **Siapa dinilai di baris mana** (dipakai semua view/RPC; kode baru yang menggabungkan anggota dengan penilaian harus memakai aturan ini):
+  `(anggota.polut or not penilaian.polut) and (komponen.kode <> 'shift1' or anggota.polut = penilaian.polut)`.
+  Shift 1: polut hanya di baris tim polut. Studio: semua anggota di baris kelompok, dan polut juga di baris tim polut. Komponen lain: semua anggota di baris kelompok.
+- **Nilai Studio polut** bila penilai tim polutnya ditentukan = rata-rata nilai dosen kelompok dan nilai penilai tim polut (`kk_rekap`, `v_kk_nilai_komponen`, `v_kk_rekap`). `terisi` dan `jumlah_butir`
+  dijumlahkan dan `final` hanya bila keduanya final, jadi nilai akhirnya belum lengkap sebelum keduanya mengirim, juga bila dosen Studio kelompoknya belum ditugaskan.
+  `kk_rekap` menambahkan `bagian` (nilai tiap penilai). Tanpa penilai tim polut di Studio, hitungannya persis seperti sebelumnya.
+- `kk_atur_penilai`: butir `{"tim_polut": true, "komponen_id": …, "penilai_id": …}` untuk seluruh tim polut (menggantikan `polut: true` per kelompok, yang kini ditolak dengan pesan "Muat ulang halaman").
+  Ditolak selama ada nilai tim polut yang sudah final. Mengganti dosennya mempertahankan draf; mengosongkan penilai Studio yang sudah punya draf mengembalikan `konfirmasi` dan baru menghapusnya dengan `hapus_nilai: true`.
+- Mengganti **orang** tim polut (`private.kk_ganti_polut`) kini juga memeriksa nilai Studio dari penilai tim polut. Impor nilai Studio oleh admin selalu masuk ke penilaian kelompok.
+UI: satu baris **Tim Polut** di atas Kel 1 di Kelompok & progres (kemajuan; diklik untuk penugasan dan formulirnya) dan di Atur penilai (Shift 1 dan Studio, strip di komponen lain); tidak ada kolom tambahan.
+Formulirnya `#/kk/polut/<periode_id>?komp=shift1|studio&kel=<no>`. Kartu dan formulir Studio kelompok menandai polut dan menyebut penilai keduanya bila ditentukan; Rekap menampilkan rata-ratanya, dan rinciannya kedua nilai asalnya.
+Uji: `tests/04e_uji_kk_polut.sql` (130 pemeriksaan; ikut `tests/uji_kk_db.sh` = 415, yang membangun DB dengan `db_semua.sh`), `tests/uji_ui_kk_polut.py` (100);
+`tests/uji_ui_kk.py` (104) dan `tests/uji_ui_kk_monitoring.py` (128) tetap lulus, juga dengan berkas tampilan lama di atas database baru (selang antara migrasi dan unggah berkas).

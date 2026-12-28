@@ -5,7 +5,12 @@
      (h, toast, dialog, tampil, pager, q, SP, flag peran, …).
    * Penilaian per KELOMPOK: satu formulir = satu kelompok × satu komponen
      (tes awal, ujian praktik, shift 1–3, studio), skor 0–100 per mahasiswa per butir.
-   * Nilai hanya dikirim lewat RPC sipintas.kk_kirim_nilai; impor kelompok &
+   * Tim polut (tim poligon utama, satu utusan per kelompok) dinilai satu dosen untuk semua kelompok lewat
+     #/kk/polut/<periode>?komp=…: di Shift 1 terpisah dari kelompoknya; di Studio opsional, dan nilainya
+     dirata-rata dengan nilai dosen kelompok. Di komponen lain ia dinilai bersama kelompoknya.
+   * Peta Lokasi (#/kk/peta) hanya-baca untuk seluruh dosen, lewat RPC sipintas.kk_peta.
+   * Monitoring Progress & presensi (#/kk/monitoring…) ada di sipintas-kk-monitoring.js.
+   * Nilai hanya dikirim lewat RPC sipintas.kk_kirim_nilai / kk_kirim_polut; impor kelompok &
      nilai admin lewat RPC kk_impor_kelompok / kk_impor_nilai (pratinjau dulu).
    * Keamanan sesungguhnya ada di database (RLS + RPC); menu hanya tampilan.
    * DOM dibangun dengan textContent (tanpa innerHTML untuk data).
@@ -68,6 +73,45 @@
       return q(SP().from("v_kk_komponen").select("*").eq("periode_id", periodeId).order("urutan"));
     }
     const badgeStatus = (s) => h("span", { class: "badge " + STATUS[s][1], text: STATUS[s][0] });
+
+    /* ---- tim polut (tim poligon utama): utusan tiap kelompok yang di Shift 1 bekerja, dan dinilai, terpisah dari kelompoknya */
+    const adalahPolut = (a) => !!a.polut && a.status === "aktif";
+    const badgePolut = () => h("span", { class: "badge polut", title: "Tim poligon utama: utusan kelompok di Shift 1", text: "Tim polut" });
+    /** Komponen yang dapat punya penilai tim polut (satu dosen untuk semua kelompok): true = harus ditentukan, false = opsional. */
+    const PENILAI_POLUT = { shift1: true, studio: false };
+    const polutTerpisah = (penilai) => { const t = "Tim polut dinilai terpisah " + (penilai ? "oleh " + penilai : "(penilainya belum ditentukan admin)"); return t.endsWith(".") ? t : t + "."; };
+    const polutDirata = (penilai) => `Tim polut juga dinilai oleh ${penilai}; nilai Studio-nya adalah rata-rata kedua penilai.`;
+    /** Baris penilaian tim polut satu periode, diringkas per komponen: { shift1: { penilai_id, …, orang, terkirim, terisi, skor, status } }. */
+    function ringkasPolut(penilaian) {
+      const out = {};
+      penilaian.filter((p) => p.polut && p.jumlah_anggota).forEach((p) => {   // baris kelompok yang tidak lagi punya tim polut dilewati
+        const x = (out[p.komponen_kode] ||= { penilai_id: p.penilai_id, penilai_nama: p.penilai_nama, penilai_kode: p.penilai_kode, orang: 0, terkirim: 0, terisi: 0, skor: 0 });
+        x.orang++; x.terkirim += p.status === "final" ? 1 : 0; x.terisi += p.jumlah_terisi; x.skor += p.jumlah_butir;
+      });
+      Object.values(out).forEach((x) => { x.status = x.terkirim === x.orang ? "final" : x.terisi ? "draf" : "belum"; });
+      return out;
+    }
+    const kemajuanPolut = (x) => x.terkirim ? `${x.terkirim} dari ${x.orang} orang terkirim` : `${x.terisi}/${x.skor} skor`;
+    const BAGIAN = 5;   // orang per halaman formulir tim polut, seukuran satu kelompok
+    /** Nomor kelompok yang ringkas: "1–5" bila berurutan, selain itu "2, 5, 9". */
+    const rentang = (no) => no.length > 2 && no[no.length - 1] - no[0] === no.length - 1 ? `${no[0]}–${no[no.length - 1]}` : no.join(", ");
+    function bagiPolut(orang) {
+      const out = [];
+      for (let i = 0; i < orang.length; i += BAGIAN) { const isi = orang.slice(i, i + BAGIAN); out.push({ isi, label: rentang(isi.map((x) => x.kelompok_no)) }); }
+      return out;
+    }
+    /** no = nomor kelompok yang bagiannya dibuka; tanpa nomor: bagian pertama yang belum selesai. */
+    const tautanPolut = (periodeId, kode, no, semua) => KR(`/polut/${periodeId}?komp=${kode}${no ? "&kel=" + no : ""}${semua ? "&semua=1" : ""}`);
+    /** Pilihan bagian tim polut beserta kemajuannya; x = { kelompok_no, terisi, final }. */
+    function daftarBagian(bagian, jumlahButir, tautan, aktif = null) {
+      return h("nav", { class: "kk-bagian no-print", "aria-label": "Bagian tim polut" }, bagian.map((b) => {
+        const terisi = b.isi.reduce((n, x) => n + x.terisi, 0), kirim = b.isi.filter((x) => x.final).length;
+        const st = kirim === b.isi.length ? "final" : terisi ? "draf" : "belum";
+        return h("a", { href: tautan(b), class: "s-" + st + (b === aktif ? " active" : ""), "aria-current": b === aktif ? "page" : null },
+          h("b", { text: "Kelompok " + b.label }),
+          h("small", { text: st === "final" ? "Nilai terkirim" : kirim ? `${kirim} dari ${b.isi.length} orang terkirim` : st === "draf" ? `${terisi} dari ${b.isi.length * jumlahButir} skor` : "Belum dinilai" }));
+      }));
+    }
     function unduhCsv(nama, head, rows) {
       const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
       const lines = [head.map(esc).join(",")].concat(rows.map((r) => r.map(esc).join(",")));
@@ -96,8 +140,13 @@
         .sort((a, b) => a.komponen_urutan - b.komponen_urutan || a.kelompok_no - b.kelompok_no);
       const s = stK("beranda", { tab: "", page: 1, size: 9 });
       const komp = [];
-      rows.forEach((r) => { if (!komp.find((k) => k.kode === r.komponen_kode)) komp.push({ kode: r.komponen_kode, nama: r.komponen_nama, urutan: r.komponen_urutan }); });
+      rows.forEach((r) => {
+        const k = komp.find((x) => x.kode === r.komponen_kode);
+        if (!k) komp.push({ kode: r.komponen_kode, nama: r.komponen_nama, urutan: r.komponen_urutan });
+        else if (!r.polut) k.nama = r.komponen_nama;
+      });
       const perlu = rows.filter(perluDinilai);
+      const kelompok = rows.filter((r) => !r.polut), polut = rows.find((r) => r.polut), perluPolut = perlu.find((r) => r.polut), nPerluKel = perlu.filter((r) => !r.polut).length;
       const tertutup = rows.filter((r) => !r.dibuka && r.status !== "final" && !r.periode_dikunci);
       if (s.periode !== (aktif && aktif.id)) { s.periode = aktif && aktif.id; s.tab = ""; s.page = 1; }
       if (!komp.find((k) => k.kode === s.tab)) {
@@ -107,7 +156,7 @@
 
       const head = kepala("Kemah Kerja · Penilaian Saya", "Penilaian Kemah Kerja",
         !rows.length ? "Belum ada kelompok yang ditugaskan kepada Anda pada periode ini."
-          : perlu.length ? `Ada ${perlu.length} kelompok yang menunggu penilaian Anda.`
+          : perlu.length ? `Ada ${[nPerluKel ? `${nPerluKel} kelompok` : "", perluPolut ? `tim polut (${perluPolut.jumlah_anggota} mahasiswa)` : ""].filter(Boolean).join(" dan ")} yang menunggu penilaian Anda.`
           : tertutup.length ? "Kelompok sudah ditugaskan kepada Anda, tetapi penilaiannya belum dibuka oleh admin Kemah Kerja."
           : "Semua penilaian Anda sudah terkirim. Terima kasih!",
         adaKartu.length > 1 ? pilihPeriode(adaKartu, aktif, viewBeranda, KUNCI_SAYA) : (aktif ? h("span", { class: "badge dim", text: aktif.nama }) : null));
@@ -116,20 +165,23 @@
         h("div", { class: "stat warn" }, h("b", { text: hitung("belum") }), h("span", { text: "Belum dinilai" })),
         h("div", { class: "stat" }, h("b", { text: hitung("draf") }), h("span", { text: "Draf tersimpan" })),
         h("div", { class: "stat" }, h("b", { text: hitung("final") }), h("span", { text: "Nilai terkirim" })),
-        h("div", { class: "stat" }, h("b", { text: new Set(rows.map((r) => r.kelompok_id)).size }), h("span", { text: "Kelompok" })));
+        kelompok.length || !polut ? h("div", { class: "stat" }, h("b", { text: new Set(kelompok.map((r) => r.kelompok_id)).size }), h("span", { text: "Kelompok" })) : null,
+        polut ? h("div", { class: "stat" }, h("b", { text: polut.jumlah_anggota }), h("span", { text: "Mahasiswa tim polut" })) : null);
       const isi = h("div");
       const tabs = h("div", { class: "tabs", role: "tablist" }, komp.map((k) => {
         const n = rows.filter((r) => r.komponen_kode === k.kode).length;
         const nPerlu = perlu.filter((r) => r.komponen_kode === k.kode).length;
         return h("button", { type: "button", role: "tab", class: s.tab === k.kode ? "active" : "", "aria-selected": String(s.tab === k.kode),
           on: { click: () => { s.tab = k.kode; s.page = 1; $$(".tabs button").forEach((b) => { const on = b.dataset.k === k.kode; b.classList.toggle("active", on); b.setAttribute("aria-selected", String(on)); }); isiTab(); } },
-          dataset: { k: k.kode } }, k.nama, h("span", { class: "count" + (nPerlu ? " warn" : ""), text: nPerlu ? `${nPerlu}/${n}` : n }));
+          dataset: { k: k.kode } }, h("span", { class: "tab-panjang", text: k.nama }), h("span", { class: "tab-pendek", text: singkat(k.kode) }), h("span", { class: "count" + (nPerlu ? " warn" : ""), text: nPerlu ? `${nPerlu}/${n}` : n }));
       }));
       function isiTab() {
         const list = rows.filter((r) => r.komponen_kode === s.tab);
         if (!list.length) return isiUlang(isi, h("div", { class: "empty", text: "Tidak ada kelompok yang ditugaskan kepada Anda." }));
-        isiUlang(isi, h("div", { class: "grid grid-2" }, potong(list, s).map(kartuKelompok)),
-          list.length > s.size ? pager(list.length, s, isiTab, [9, 18, 36]) : null);
+        const biasa = list.filter((r) => !r.polut);
+        isiUlang(isi, list.filter((r) => r.polut).map(kartuPolut),
+          biasa.length ? h("div", { class: "grid grid-2" }, potong(biasa, s).map(kartuKelompok)) : null,
+          biasa.length > s.size ? pager(biasa.length, s, isiTab, [9, 18, 36]) : null);
       }
       const { isAdmin: adm, isPantau: pan } = F();
       const lain = (adm || pan) ? h("p", { class: "muted small", style: { marginTop: "18px" } }, "Anda juga dapat membuka ",
@@ -140,30 +192,51 @@
       if (komp.length) isiTab(); else isiUlang(isi, h("div", { class: "empty", text: "Belum ada kelompok yang ditugaskan kepada Anda." }));
     }
 
+    const KELAS_KARTU = { belum: "todo", draf: "draft", final: "done" };
+    const teksBuka = (r, terkunci, belumDibuka) => terkunci ? "Lihat nilai" : belumDibuka ? "Lihat rubrik" : r.status === "belum" ? "Lakukan penilaian" : "Lanjutkan draf";
+    const barSkor = (r, total) => h("span", { class: "kk-bar", title: `${r.jumlah_terisi} dari ${total} skor terisi` },
+      h("i", { style: { width: (total ? Math.round(100 * r.jumlah_terisi / total) : 0) + "%" } }), h("span", { text: `${r.jumlah_terisi}/${total} skor` }));
+
+    /** Satu kartu untuk seluruh tim polut yang dinilai dosen ini, dibuka per lima orang. */
+    function kartuPolut(r) {
+      const orang = r.anggota || [], bagian = bagiPolut(orang), terkunci = r.periode_dikunci || r.dikunci, belumDibuka = !r.dibuka && !terkunci;
+      const tujuan = bagian.find((b) => b.isi.some((x) => !x.final)) || bagian[0];
+      const tautan = (b) => tautanPolut(r.periode_id, r.komponen_kode, b.isi[0].kelompok_no);
+      return h("article", { class: `card exam kk-card kk-kartu-polut s-${belumDibuka ? "tutup" : KELAS_KARTU[r.status]}` },
+        h("div", { class: "exam-top" }, belumDibuka ? h("span", { class: "badge dim", title: "Admin belum membuka penilaian komponen ini", text: "Belum dibuka" }) : badgeStatus(r.status),
+          h("span", { class: "badge dim", text: r.komponen_nama })),
+        h("div", null, h("h3", { text: "Tim Polut" }), h("span", { class: "muted small", text: `${orang.length} mahasiswa, satu utusan dari setiap kelompok. Penilaian dibagi per ${BAGIAN} orang.`
+          + (r.komponen_kode === "shift1" ? "" : ` Nilai ${singkat(r.komponen_kode)} mereka adalah rata-rata nilai Anda dan nilai dosen kelompoknya.`) })),
+        daftarBagian(bagian, r.jumlah_butir, tautan),
+        h("div", { class: "split" }, barSkor(r, r.jumlah_anggota * r.jumlah_butir),
+          h("a", { class: "btn btn-sm " + (terkunci || belumDibuka ? "btn-outline" : "btn-primary"), href: tautan(tujuan), text: teksBuka(r, terkunci, belumDibuka) })));
+    }
+
     function kartuKelompok(r) {
-      const sk = { belum: "todo", draf: "draft", final: "done" }[r.status];
       const total = r.jumlah_anggota * r.jumlah_butir;
       const terkunci = r.periode_dikunci || r.dikunci;
       const belumDibuka = !r.dibuka && !terkunci;
       const anggota = (r.anggota || []);
-      return h("article", { class: `card exam kk-card s-${belumDibuka ? "tutup" : sk}` },
+      const adaPolut = anggota.some(adalahPolut), terpisah = adaPolut && r.komponen_kode === "shift1", dirata = adaPolut && !terpisah && !!r.penilai_polut;
+      return h("article", { class: `card exam kk-card s-${belumDibuka ? "tutup" : KELAS_KARTU[r.status]}` },
         h("div", { class: "exam-top" }, belumDibuka ? h("span", { class: "badge dim", title: "Admin belum membuka penilaian komponen ini", text: "Belum dibuka" }) : badgeStatus(r.status),
           h("span", { class: "badge dim", text: r.komponen_nama })),
         h("div", { class: "split" }, h("div", null, h("h3", { text: `Kelompok ${r.kelompok_no}` }), r.lokasi ? h("span", { class: "nim", text: `Lokasi ${r.lokasi}` }) : null),
           r.lokasi_id ? h("button", { type: "button", class: "btn btn-ghost btn-sm", text: "Peta lokasi", on: { click: () => petaLokasiDialog(r.lokasi_id, `Kelompok ${r.kelompok_no}`) } }) : null),
         h("ol", { class: "kk-anggota" }, anggota.map((a) => h("li", { class: a.status === "mundur" ? "mundur" : "" },
-          h("span", { text: a.nama }), h("small", { text: a.nim + (a.status === "mundur" ? " · mundur" : "") })))),
+          h("span", { text: a.nama }), h("small", { text: a.nim + (a.status === "mundur" ? " · mundur" : "") }),
+          adalahPolut(a) && (dirata || /^shift/.test(r.komponen_kode)) ? badgePolut() : null))),
+        terpisah || dirata ? h("p", { class: "muted small", text: (terpisah ? polutTerpisah : polutDirata)(r.penilai_polut) }) : null,
         h("div", { class: "meta" },
           h("span", null, "Peran: ", h("b", { text: r.peran_penilai || "Penilai" })),
           h("span", null, "Tanggal: ", h("b", { text: tgl(r.tanggal) }))),
         h("div", { class: "split" },
-          h("span", { class: "kk-bar", title: `${r.jumlah_terisi} dari ${total} skor terisi` },
-            h("i", { style: { width: (total ? Math.round(100 * r.jumlah_terisi / total) : 0) + "%" } }), h("span", { text: `${r.jumlah_terisi}/${total} skor` })),
-          h("a", { class: "btn btn-sm " + (terkunci || belumDibuka ? "btn-outline" : "btn-primary"), href: KR(`/nilai/${r.id}`),
-            text: terkunci ? "Lihat nilai" : belumDibuka ? "Lihat rubrik" : r.status === "belum" ? "Lakukan penilaian" : "Lanjutkan draf" })));
+          barSkor(r, total),
+          h("a", { class: "btn btn-sm " + (terkunci || belumDibuka ? "btn-outline" : "btn-primary"), href: KR(`/nilai/${r.id}`), text: teksBuka(r, terkunci, belumDibuka) })));
     }
 
-    /* ================================================================ FORMULIR NILAI KELOMPOK */
+    /* ================================================================ FORMULIR NILAI */
+    /** Nilai Shift 1–3, studio, dan ujian satu kelompok: satu formulir = satu kelompok × satu komponen. */
     async function viewNilai(penilaianId) {
       memuat();
       const { isAdmin, me } = F();
@@ -171,24 +244,149 @@
       if (!pen) return halamanError("Penilaian tidak ditemukan", "Data ini tidak ada atau Anda tidak memiliki akses.", h("a", { class: "btn btn-primary", href: KR(), text: "Kembali" }));
       const milikSaya = pen.penilai_id && pen.penilai_id === me.orang_id;
       const modeAdmin = !milikSaya;
+      if (pen.polut) return location.replace(tautanPolut(pen.periode_id, pen.komponen_kode, pen.kelompok_no, modeAdmin));   // tim polut punya formulir sendiri
       if (modeAdmin && !isAdmin && !F().isPantau) return halamanError("Tidak diizinkan", "Anda bukan penilai kelompok ini.");
       const [butir, anggota, nilai, periode] = await Promise.all([
-        q(SP().from("kk_butir").select("id,no,pi,clo,uraian,rubrik,bobot,pilihan").eq("komponen_id", pen.komponen_id).order("no")),
-        q(SP().from("v_kk_anggota").select("mahasiswa_id,nim,nama,status,urutan").eq("kelompok_id", pen.kelompok_id).order("urutan")),
+        butirKomponen(pen.komponen_id),
+        q(SP().from("v_kk_anggota").select("*").eq("kelompok_id", pen.kelompok_id).order("urutan")),
         q(SP().from("kk_nilai").select("mahasiswa_id,butir_id,skor").eq("penilaian_id", penilaianId)),
         q(SP().from("kk_periode").select("id,nama,dikunci").eq("id", pen.periode_id).single()),
       ]);
       // soal pilihan (mis. Ujian Praktik: a/b/c/d) — opsional, dicatat per mahasiswa per butir
-      const butirPilihan = butir.filter((b) => Array.isArray(b.pilihan) && b.pilihan.length);
-      const pilihanLama = butirPilihan.length
+      const pilihanLama = butir.some(adaPilihan)
         ? await q(SP().from("kk_pilihan").select("mahasiswa_id,butir_id,kode").eq("penilaian_id", penilaianId)) : [];
       const komp = (await q(SP().from("v_kk_komponen").select("bobot,petunjuk,nama").eq("id", pen.komponen_id)))[0] || {};
       const bisaUbah = !periode.dikunci && !pen.dikunci && (milikSaya ? pen.dibuka : isAdmin);
       const kembaliKe = modeAdmin ? KR("/admin") : KR();
+
+      // Shift 1: anggota tim polut dinilai penilainya sendiri → kolomnya tertutup dan diletakkan paling kanan
+      const shift1 = pen.komponen_kode === "shift1", polut = anggota.find(adalahPolut);
+      const dirata = !!polut && !shift1 && !!pen.penilai_polut;   // Studio: polut tetap dinilai di sini, lalu dirata-rata dengan nilai penilai tim polut
+      const urut = shift1 && polut ? [...anggota.filter((a) => a !== polut), polut] : anggota;
+      const kolom = urut.map((a, i) => ({ a, label: `Mhs ${i + 1}`, ubah: bisaUbah, rata: dirata && a === polut,
+        lencana: a === polut && (dirata || /^shift/.test(pen.komponen_kode)) ? badgePolut() : null,
+        tutup: a.status !== "aktif" ? "mundur" : shift1 && a === polut ? polutTerpisah(pen.penilai_polut) : null }));
+      const nMundur = anggota.filter((a) => a.status !== "aktif").length, nDinilai = kolom.filter((k) => !k.tutup).length;
+
+      async function bukaKunci() {
+        const alasan = await dialog({ title: "Buka kunci nilai?", body: `Nilai ${pen.komponen_nama} Kelompok ${pen.kelompok_no} akan dapat diubah lagi.`,
+          ok: "Buka kunci", danger: true, input: { label: "Alasan (wajib, tercatat)", required: true } });
+        if (!alasan) return;
+        try { await q(SP().rpc("kk_buka_kunci", { p_penilaian_id: penilaianId, p_alasan: alasan })); toast("Kunci dibuka.", "ok"); viewNilai(penilaianId); }
+        catch (e) { toast(pesanError(e), "bad"); }
+      }
+      formulirNilai({
+        kepalaForm: [
+          kembali(kembaliKe, modeAdmin ? "Kembali ke admin Kemah Kerja" : "Kembali ke daftar penilaian"),
+          kepala(`Kemah Kerja · ${pen.komponen_nama}`, `Kelompok ${pen.kelompok_no}${pen.lokasi ? " · Lokasi " + pen.lokasi : ""}`,
+            `${periode.nama} · ${pen.peran_penilai || "Penilai"}: ${pen.penilai_nama || "— (diisi admin)"}`,
+            modeAdmin && bisaUbah ? h("span", { class: "mode-admin", text: pen.penilai_id ? "Mode admin: input atas nama penilai" : "Mode admin" }) : null)],
+        komp: { ...komp, nama: pen.komponen_nama }, butir, kolom, nilai, pilihanLama, tanggal: pen.tanggal,
+        infoAnggota: `${nDinilai} mahasiswa ${shift1 && polut ? "dinilai di sini, 1 tim polut dinilai terpisah" : "aktif"}` + (nMundur ? ` (${nMundur} mundur)` : ""),
+        status: periode.dikunci ? h("div", { class: "notice info", text: "Periode Kemah Kerja ini sudah dikunci; nilai hanya dapat dilihat." })
+          : pen.dikunci ? h("div", { class: "notice ok" }, `Nilai sudah terkirim dan terkunci${pen.dikirim_at ? " pada " + tgl(pen.dikirim_at.slice(0, 10)) : ""}.`,
+              isAdmin ? h("button", { class: "btn btn-sm btn-danger", type: "button", style: { marginLeft: "auto" }, text: "Buka kunci", on: { click: bukaKunci } }) : " Hubungi admin bila perlu koreksi.")
+            : !bisaUbah ? h("div", { class: "notice warn", text: milikSaya ? "Penilaian komponen ini belum dibuka oleh admin." : "Hanya admin Kemah Kerja yang dapat mengisi nilai atas nama penilai." })
+              : pen.status === "draf" ? h("div", { class: "notice info", text: "Draf tersimpan. Lengkapi lalu kirim untuk mengunci nilai." }) : null,
+        keterangan: dirata ? polutDirata(pen.penilai_polut) : null, catatan: pen.catatan,
+        judulKirim: "Kirim & kunci nilai kelompok?",
+        tanya: `Nilai ${pen.komponen_nama} untuk Kelompok ${pen.kelompok_no} (${nDinilai} mahasiswa) akan dikirim dan dikunci.`,
+        async simpan(final, skor, pilihan, tanggal) {
+          const arg = { p_penilaian_id: penilaianId, p_skor: skor, p_final: final, p_tanggal: tanggal };
+          if (pilihan) arg.p_pilihan = pilihan;
+          await q(SP().rpc("kk_kirim_nilai", arg));
+        },
+        setelah(final) {
+          toast(final ? "Nilai kelompok terkirim dan dikunci." : "Draf tersimpan.", "ok");
+          if (final) location.hash = kembaliKe; else viewNilai(penilaianId);
+        },
+      });
+    }
+
+    /** Nilai tim polut di satu komponen (?komp=shift1|studio), lima orang per halaman (Kelompok 1–5, 6–10, …). Admin/pemantau membukanya dengan ?semua=1. */
+    async function viewPolut(periodeId, params) {
+      memuat();
+      const { isAdmin, isPantau, me } = F(), kode = params.get("komp") || "shift1";
+      const [penilaian, anggota, periode] = await Promise.all([
+        q(SP().from("v_kk_penilaian").select("*").eq("periode_id", periodeId).eq("komponen_kode", kode).eq("polut", true)),
+        q(SP().from("v_kk_anggota").select("*").eq("periode_id", periodeId).eq("polut", true)),
+        q(SP().from("kk_periode").select("id,nama,dikunci").eq("id", periodeId).single()),
+      ]);
+      const saya = penilaian.filter((p) => p.penilai_id && p.penilai_id === me.orang_id);
+      const semua = isPantau && (params.get("semua") === "1" || !saya.length);
+      if (!saya.length && !semua) return halamanError("Tidak diizinkan", `Anda bukan penilai tim polut di ${singkat(kode)} pada periode ini.`, h("a", { class: "btn btn-primary", href: KR(), text: "Kembali" }));
+      const polut = Object.fromEntries(anggota.filter(adalahPolut).map((a) => [a.kelompok_id, a]));
+      const orang = (semua ? penilaian : saya).filter((p) => polut[p.kelompok_id]).sort((a, b) => a.kelompok_no - b.kelompok_no)
+        .map((p) => ({ ...polut[p.kelompok_id], p, terisi: p.jumlah_terisi, final: p.dikunci }));
+      const kembaliKe = !semua ? KR() : isAdmin ? KR("/admin") : KR("/rekap");
+      if (!orang.length) return halamanError("Belum ada tim polut", "Belum ada anggota tim polut yang penilainya ditentukan pada periode ini.", h("a", { class: "btn btn-primary", href: kembaliKe, text: "Kembali" }));
+
+      const bagian = bagiPolut(orang), tautan = (b) => tautanPolut(periodeId, kode, b.isi[0].kelompok_no, semua);
+      const ini = bagian.find((b) => b.isi.some((x) => String(x.kelompok_no) === params.get("kel"))) || bagian.find((b) => b.isi.some((x) => !x.final)) || bagian[0];
+      const p0 = ini.isi[0].p;
+      const [butir, nilai, komp] = await Promise.all([
+        butirKomponen(p0.komponen_id),
+        q(SP().from("kk_nilai").select("mahasiswa_id,butir_id,skor").in("penilaian_id", ini.isi.map((x) => x.p.id))),
+        q(SP().from("v_kk_komponen").select("bobot,petunjuk,nama").eq("id", p0.komponen_id)),
+      ]);
+      const boleh = (x) => !periode.dikunci && !x.final && (x.p.penilai_id === me.orang_id ? x.p.dibuka : isAdmin);
+      const terbuka = ini.isi.filter(boleh), nFinal = ini.isi.filter((x) => x.final).length;
+      async function bukaKunci(x) {
+        const alasan = await dialog({ title: "Buka kunci nilai?", body: `Nilai ${singkat(kode)} ${x.nama} (tim polut Kelompok ${x.kelompok_no}) akan dapat diubah lagi.`,
+          ok: "Buka kunci", danger: true, input: { label: "Alasan (wajib, tercatat)", required: true } });
+        if (!alasan) return;
+        try { await q(SP().rpc("kk_buka_kunci", { p_penilaian_id: x.p.id, p_alasan: alasan })); toast("Kunci dibuka.", "ok"); viewPolut(periodeId, params); }
+        catch (e) { toast(pesanError(e), "bad"); }
+      }
+      const kolom = ini.isi.map((x) => ({ a: x, label: `Kel ${x.kelompok_no}`, ubah: boleh(x), rata: kode !== "shift1",
+        lencana: x.final ? [h("span", { class: "badge ok kk-mini", text: "Terkirim" }),
+          isAdmin && !periode.dikunci ? h("button", { class: "btn btn-ghost btn-sm kk-buka", type: "button", text: "Buka kunci", "aria-label": `Buka kunci nilai ${x.nama}`, on: { click: () => bukaKunci(x) } }) : null] : null }));
+      const penilai = [...new Set(ini.isi.map((x) => x.p.penilai_nama || "belum ditentukan"))].join(", ");
+      formulirNilai({
+        kepalaForm: [
+          kembali(kembaliKe, !semua ? "Kembali ke daftar penilaian" : isAdmin ? "Kembali ke admin Kemah Kerja" : "Kembali ke rekap nilai"),
+          kepala(`Kemah Kerja · ${p0.komponen_nama}`, `Tim Polut · Kelompok ${ini.label}`, `${periode.nama} · Penilai: ${penilai}`,
+            semua && terbuka.length ? h("span", { class: "mode-admin", text: "Mode admin: input atas nama penilai" }) : null),
+          bagian.length > 1 ? daftarBagian(bagian, butir.length, tautan, ini) : null],
+        komp: { ...komp[0], nama: p0.komponen_nama }, butir, kolom, nilai, pilihanLama: [], tanggal: (ini.isi.find((x) => x.p.tanggal) || ini.isi[0]).p.tanggal,
+        infoAnggota: `${ini.isi.length} dari ${orang.length} mahasiswa tim polut${bagian.length > 1 ? ` (bagian ${bagian.indexOf(ini) + 1} dari ${bagian.length})` : ""}`,
+        status: periode.dikunci ? h("div", { class: "notice info", text: "Periode Kemah Kerja ini sudah dikunci; nilai hanya dapat dilihat." })
+          : nFinal === ini.isi.length ? h("div", { class: "notice ok", text: `Nilai Kelompok ${ini.label} sudah terkirim dan terkunci.${isAdmin ? "" : " Hubungi admin bila perlu koreksi."}` })
+            : !terbuka.length ? h("div", { class: "notice warn", text: semua ? "Hanya admin Kemah Kerja yang dapat mengisi nilai atas nama penilai." : "Penilaian komponen ini belum dibuka oleh admin." })
+              : nFinal ? h("div", { class: "notice info", text: `${nFinal} dari ${ini.isi.length} mahasiswa di bagian ini sudah terkirim; kolomnya terkunci.` })
+                : ini.isi.some((x) => x.terisi) ? h("div", { class: "notice info", text: "Draf tersimpan. Lengkapi lalu kirim untuk mengunci nilai." }) : null,
+        keterangan: kode === "shift1" ? null : `Nilai ${singkat(kode)} tim polut adalah rata-rata nilai di halaman ini dan nilai dosen kelompoknya.`,
+        judulKirim: "Kirim & kunci nilai tim polut?",
+        tanya: `Nilai ${singkat(kode)} tim polut Kelompok ${rentang(terbuka.map((x) => x.kelompok_no))} (${terbuka.length} mahasiswa) akan dikirim dan dikunci.`,
+        simpan: (final, skor, _pilihan, tanggal) => q(SP().rpc("kk_kirim_polut", { p_final: final, p_tanggal: tanggal,
+          p_data: terbuka.map((x) => ({ penilaian_id: x.p.id, skor: { [x.mahasiswa_id]: skor[x.mahasiswa_id] } })) })),
+        setelah(final) {
+          if (!final) { toast("Draf tersimpan.", "ok"); return viewPolut(periodeId, params); }
+          const sisa = bagian.filter((b) => b !== ini && b.isi.some((x) => !x.final));   // bagian berikutnya dulu, lalu yang terlewat di depan
+          const lanjut = sisa.find((b) => bagian.indexOf(b) > bagian.indexOf(ini)) || sisa[0];
+          toast(`Nilai tim polut Kelompok ${ini.label} terkirim dan dikunci.${lanjut ? ` Lanjut ke Kelompok ${lanjut.label}.` : ""}`, "ok");
+          location.hash = lanjut ? tautan(lanjut) : kembaliKe;
+        },
+      });
+    }
+
+    const butirKomponen = (id) => q(SP().from("kk_butir").select("id,no,pi,clo,uraian,rubrik,bobot,pilihan").eq("komponen_id", id).order("no"));
+    const adaPilihan = (b) => Array.isArray(b.pilihan) && b.pilihan.length > 0;
+
+    /**
+     * Perender formulir: matriks skor (baris = butir, kolom = mahasiswa), total, serta tombol draf dan kirim.
+     * kolom: { a, label, ubah, lencana, tutup, rata }; tutup = alasan mahasiswa tidak dinilai di sini ("mundur" atau kalimat untuk tim polut),
+     * rata = nilainya nanti dirata-rata dengan penilai lain, jadi kontribusinya tidak dihitung dari formulir ini.
+     * simpan(final, skor, pilihan, tanggal) mengirim ke server; setelah(final) dijalankan bila berhasil.
+     */
+    function formulirNilai(o) {
+      const { komp, butir, kolom, nilai, pilihanLama } = o;
+      const dinilai = kolom.filter((k) => !k.tutup).map((k) => k.a), isian = kolom.filter((k) => !k.tutup && k.ubah).map((k) => k.a);
+      const bisaUbah = isian.length > 0, dirata = new Set(kolom.filter((k) => k.rata).map((k) => k.a));
+      const butirPilihan = butir.filter(adaPilihan);
       const lama = {}, lamaPilihan = {};
       nilai.forEach((n) => { lama[n.mahasiswa_id + "|" + n.butir_id] = n.skor; });
       pilihanLama.forEach((x) => { lamaPilihan[x.mahasiswa_id + "|" + x.butir_id] = x.kode; });
-      const aktif = anggota.filter((a) => a.status === "aktif");
       const sumBobot = butir.reduce((a, b) => a + Number(b.bobot), 0);
       dirty = false;
 
@@ -196,45 +394,48 @@
       const inp = {};       // `${mhs}|${butir}` → input
       const selPilihan = {}; // `${mhs}|${butir}` → <select> soal pilihan
       const kolNilai = {}, kolKontrib = {};
-      const thMhs = anggota.map((a, i) => h("th", { class: "kk-mhs" + (a.status !== "aktif" ? " mundur" : ""), scope: "col" },
-        h("span", { class: "kk-idx", text: `Mhs ${i + 1}` }), h("b", { text: a.nama }), h("small", { text: a.nim + (a.status !== "aktif" ? " · mundur" : "") })));
-      const barisButir = butir.map((b) => {
+      const kelasTutup = (k) => !k.tutup ? "" : k.tutup === "mundur" ? " mundur" : " terpisah";
+      const thMhs = kolom.map((k) => h("th", { class: "kk-mhs" + kelasTutup(k), scope: "col" },
+        h("span", { class: "kk-idx", text: k.label }), h("b", { text: k.a.nama }), h("small", { text: k.a.nim + (k.a.status !== "aktif" ? " · mundur" : "") }), k.lencana || null));
+      const barisButir = butir.map((b, baris) => {
         const rub = Array.isArray(b.rubrik) && b.rubrik.length ? h("details", { class: "kk-rubrik" }, h("summary", { text: "Lihat rubrik" }),
           h("ul", null, b.rubrik.map((t, i) => h("li", null, h("b", { text: LEVEL[i] || "" }), h("span", { text: t }))))) : null;
-        const sel = anggota.map((a) => {
-          if (a.status !== "aktif") return h("td", { class: "kk-cell mundur", text: "—" });
-          const k = a.mahasiswa_id + "|" + b.id;
+        const sel = kolom.map((k) => {
+          const a = k.a;
+          if (k.tutup === "mundur") return h("td", { class: "kk-cell mundur", text: "—" });
+          if (k.tutup) return baris ? null : h("td", { class: "kk-cell terpisah", rowSpan: butir.length }, h("p", { text: k.tutup }));   // satu sel setinggi tabel
+          const kunci = a.mahasiswa_id + "|" + b.id;
           const el = h("input", { class: "input", type: "number", inputmode: "decimal", min: "0", max: "100", step: "0.01",
-            value: lama[k] ?? "", readOnly: !bisaUbah, "aria-label": `Skor ${b.pi || "butir " + b.no} untuk ${a.nama}`,
+            value: lama[kunci] ?? "", readOnly: !k.ubah, "aria-label": `Skor ${b.pi || "butir " + b.no} untuk ${a.nama}`,
             on: { input: () => { dirty = true; hitung(); }, keydown: (e) => pindahFokus(e, b, a) } });
-          inp[k] = el;
-          if (!Array.isArray(b.pilihan) || !b.pilihan.length) return h("td", { class: "kk-cell" }, el);
-          const sp = h("select", { class: "input kk-soal", disabled: !bisaUbah, "aria-label": `Soal pilihan ${b.no - butirPilihan[0].no + 1} untuk ${a.nama}`,
+          inp[kunci] = el;
+          if (!adaPilihan(b)) return h("td", { class: "kk-cell" }, el);
+          const sp = h("select", { class: "input kk-soal", disabled: !k.ubah, "aria-label": `Soal pilihan ${b.no - butirPilihan[0].no + 1} untuk ${a.nama}`,
             title: "Soal pilihan yang diujikan (opsional)", on: { change: () => { dirty = true; segarkanPilihan(); } } },
             h("option", { value: "", text: "— soal —" }),
-            b.pilihan.map((o) => h("option", { value: o.kode, text: `${o.kode}) ${o.singkat || o.label}`, title: o.label, selected: lamaPilihan[k] === o.kode })));
-          selPilihan[k] = sp;
+            b.pilihan.map((x) => h("option", { value: x.kode, text: `${x.kode}) ${x.singkat || x.label}`, title: x.label, selected: lamaPilihan[kunci] === x.kode })));
+          selPilihan[kunci] = sp;
           return h("td", { class: "kk-cell kk-cell-soal" }, sp, el);
         });
-        const samakan = bisaUbah && aktif.length > 1 ? h("button", { type: "button", class: "btn btn-ghost btn-sm kk-same", title: "Salin skor mahasiswa pertama ke semua anggota",
+        const samakan = isian.length > 1 ? h("button", { type: "button", class: "btn btn-ghost btn-sm kk-same", title: "Salin skor mahasiswa pertama ke semua mahasiswa di baris ini",
           text: "Samakan", on: { click: () => {
-            const src = aktif.map((a) => inp[a.mahasiswa_id + "|" + b.id].value).find((v) => v !== "");
+            const src = dinilai.map((a) => inp[a.mahasiswa_id + "|" + b.id].value).find((v) => v !== "");
             if (src === undefined) return toast("Isi dulu skor salah satu mahasiswa pada baris ini.");
-            aktif.forEach((a) => { inp[a.mahasiswa_id + "|" + b.id].value = src; }); dirty = true; hitung();
+            isian.forEach((a) => { inp[a.mahasiswa_id + "|" + b.id].value = src; }); dirty = true; hitung();
           } } }) : null;
         return h("tr", null,
           h("th", { class: "kk-butir", scope: "row" },
             h("div", { class: "kk-butir-head" }, b.pi ? h("span", { class: "badge", text: b.pi }) : h("span", { class: "badge dim", text: "#" + b.no }),
               h("span", { class: "muted small", text: `bobot ${Number(b.bobot)}` }), samakan),
             h("div", { class: "kk-uraian", text: b.uraian }),
-            Array.isArray(b.pilihan) && b.pilihan.length ? h("div", { class: "muted small", text: `Catat soal (${b.pilihan.map((o) => o.kode).join("/")}) di kolom tiap mahasiswa — opsional.` }) : null,
+            adaPilihan(b) ? h("div", { class: "muted small", text: `Catat soal (${b.pilihan.map((x) => x.kode).join("/")}) di kolom tiap mahasiswa — opsional.` }) : null,
             b.clo ? h("div", { class: "muted small", text: b.clo }) : null, rub),
           sel);
       });
       const kakiNilai = h("tr", { class: "kk-foot" }, h("th", { scope: "row", text: "Nilai komponen (0–100)" }),
-        anggota.map((a) => { const el = h("b", { text: "—" }); kolNilai[a.mahasiswa_id] = el; return h("td", { class: "num" }, el); }));
+        kolom.map((k) => { const el = h("b", { text: "—" }); kolNilai[k.a.mahasiswa_id] = el; return h("td", { class: "num" }, el); }));
       const kakiKontrib = h("tr", { class: "kk-foot" }, h("th", { scope: "row", text: `Kontribusi ke nilai akhir (bobot ${Number(komp.bobot || 0)}%)` }),
-        anggota.map((a) => { const el = h("span", { text: "—" }); kolKontrib[a.mahasiswa_id] = el; return h("td", { class: "num small" }, el); }));
+        kolom.map((k) => { const el = h("span", { text: "—" }); kolKontrib[k.a.mahasiswa_id] = el; return h("td", { class: "num small" }, el); }));
       const terisiEl = h("b", { text: "—" });
 
       // --- panel soal pilihan: daftar soal + berapa mahasiswa yang sudah diuji dengan tiap soal
@@ -243,16 +444,16 @@
       const panelSoal = butirPilihan.length ? h("section", { class: "kk-soal-panel", "aria-label": "Soal pilihan" },
         h("div", { class: "kk-soal-judul" }, h("b", { text: `Soal pilihan — penguji menentukan ${butirPilihan.length} soal berbeda untuk setiap mahasiswa` }),
           h("span", { class: "muted small", text: "Mencatat soal di kolom tiap mahasiswa bersifat opsional; yang wajib tetap skornya." })),
-        h("ol", { class: "kk-soal-daftar" }, daftarSoal.map((o) => {
+        h("ol", { class: "kk-soal-daftar" }, daftarSoal.map((x) => {
           const n = h("span", { class: "kk-soal-n" });
-          hitungSoal[o.kode] = n;
-          return h("li", { "data-kode": o.kode }, h("span", { class: "kk-soal-kode", text: o.kode }), h("span", { class: "kk-soal-label", text: o.label }), n);
+          hitungSoal[x.kode] = n;
+          return h("li", { "data-kode": x.kode }, h("span", { class: "kk-soal-kode", text: x.kode }), h("span", { class: "kk-soal-label", text: x.label }), n);
         })),
         h("p", { class: "kk-soal-ringkas small" })) : null;
       function segarkanPilihan() {
         if (!butirPilihan.length) return;
         const jumlah = {}, dicatat = new Set();
-        aktif.forEach((a) => {
+        dinilai.forEach((a) => {
           const dipakai = butirPilihan.map((b) => selPilihan[a.mahasiswa_id + "|" + b.id].value).filter(Boolean);
           dipakai.forEach((kd) => { jumlah[kd] = (jumlah[kd] || 0) + 1; dicatat.add(a.mahasiswa_id); });
           butirPilihan.forEach((b) => {   // satu mahasiswa tidak boleh mendapat soal yang sama dua kali
@@ -260,35 +461,36 @@
             [...sel.options].forEach((op) => { op.disabled = !!op.value && op.value !== sel.value && dipakai.includes(op.value); });
           });
         });
-        const belum = daftarSoal.filter((o) => !jumlah[o.kode]).map((o) => o.kode);
-        daftarSoal.forEach((o) => {
-          const n = jumlah[o.kode] || 0;
-          hitungSoal[o.kode].textContent = n ? `diujikan ke ${n} mhs` : "belum diujikan";
-          hitungSoal[o.kode].className = "kk-soal-n " + (n ? "ok" : "belum");
-          hitungSoal[o.kode].parentElement.classList.toggle("belum", !n);
+        const belum = daftarSoal.filter((x) => !jumlah[x.kode]).map((x) => x.kode);
+        daftarSoal.forEach((x) => {
+          const n = jumlah[x.kode] || 0;
+          hitungSoal[x.kode].textContent = n ? `diujikan ke ${n} mhs` : "belum diujikan";
+          hitungSoal[x.kode].className = "kk-soal-n " + (n ? "ok" : "belum");
+          hitungSoal[x.kode].parentElement.classList.toggle("belum", !n);
         });
         panelSoal.querySelector(".kk-soal-ringkas").textContent = !dicatat.size
           ? "Belum ada soal pilihan yang dicatat di kelompok ini."
-          : `Dicatat untuk ${dicatat.size} dari ${aktif.length} mahasiswa aktif.` + (belum.length ? ` Belum diujikan di kelompok ini: ${belum.join(", ")}.` : " Semua soal pilihan sudah diujikan.");
+          : `Dicatat untuk ${dicatat.size} dari ${dinilai.length} mahasiswa aktif.` + (belum.length ? ` Belum diujikan di kelompok ini: ${belum.join(", ")}.` : " Semua soal pilihan sudah diujikan.");
       }
       function bacaPilihan() {
         if (!butirPilihan.length) return null;
         const out = {};
-        aktif.forEach((a) => { out[a.mahasiswa_id] = Object.fromEntries(butirPilihan.map((b) => [b.id, selPilihan[a.mahasiswa_id + "|" + b.id].value || null])); });
+        isian.forEach((a) => { out[a.mahasiswa_id] = Object.fromEntries(butirPilihan.map((b) => [b.id, selPilihan[a.mahasiswa_id + "|" + b.id].value || null])); });
         return out;
       }
 
       function pindahFokus(e, b, a) {
         if (e.key !== "Enter") return;
         e.preventDefault();
-        const bi = butir.indexOf(b), ai = aktif.indexOf(a);
-        const next = e.shiftKey ? (butir[bi - 1] ? [butir[bi - 1], a] : null) : (butir[bi + 1] ? [butir[bi + 1], a] : aktif[ai + 1] ? [butir[0], aktif[ai + 1]] : null);
+        const bi = butir.indexOf(b), ai = isian.indexOf(a);
+        const next = e.shiftKey ? (butir[bi - 1] ? [butir[bi - 1], a] : null) : (butir[bi + 1] ? [butir[bi + 1], a] : isian[ai + 1] ? [butir[0], isian[ai + 1]] : null);
         if (next) inp[next[1].mahasiswa_id + "|" + next[0].id].focus();
       }
+      /** Skor yang dapat diubah saja yang dikirim; hitungan terisi mencakup semua kolom yang dinilai. */
       function bacaSkor() {
         let terisi = 0, salah = 0;
         const skor = {};
-        aktif.forEach((a) => {
+        dinilai.forEach((a) => {
           const m = {}; let sb = 0, sw = 0, n = 0;
           butir.forEach((b) => {
             const el = inp[a.mahasiswa_id + "|" + b.id];
@@ -300,73 +502,48 @@
             m[b.id] = ok ? v : null;
             if (v !== null && ok) { terisi++; n++; sb += Number(b.bobot) * v; sw += Number(b.bobot); }
           });
-          skor[a.mahasiswa_id] = m;
+          if (isian.includes(a)) skor[a.mahasiswa_id] = m;
           const lengkap = n === butir.length;
           kolNilai[a.mahasiswa_id].textContent = sw ? f2(sb / sw) + (lengkap ? "" : "*") : "—";
-          kolKontrib[a.mahasiswa_id].textContent = lengkap ? f2(Number(komp.bobot) * (sb / sumBobot) / 100) : "—";
+          kolKontrib[a.mahasiswa_id].textContent = !lengkap ? "—" : dirata.has(a) ? "dirata-rata" : f2(Number(komp.bobot) * (sb / sumBobot) / 100);
         });
-        return { skor, terisi, total: aktif.length * butir.length, salah };
+        return { skor, terisi, total: dinilai.length * butir.length, salah };
       }
       function hitung() { const r = bacaSkor(); terisiEl.textContent = `${r.terisi}/${r.total}`; return r; }
 
-      const fTanggal = h("input", { class: "input", type: "date", value: pen.tanggal || "", readOnly: !bisaUbah, style: { maxWidth: "200px" } });
+      const fTanggal = h("input", { class: "input", type: "date", value: o.tanggal || "", readOnly: !bisaUbah, style: { maxWidth: "200px" } });
       async function kirim(final) {
         const r = hitung();
         const pilihan = bacaPilihan();
-        const adaPilihan = pilihan && Object.values(pilihan).some((m) => Object.values(m).some(Boolean));
+        const adaCatatan = pilihan && Object.values(pilihan).some((m) => Object.values(m).some(Boolean));
         if (r.salah) return toast("Ada skor di luar 0–100. Perbaiki kotak yang berwarna merah.", "bad");
-        if (final && r.terisi < r.total) return toast(`Masih ada ${r.total - r.terisi} skor kosong. Lengkapi semua butir untuk semua anggota.`, "bad");
-        if (!final && r.terisi === 0 && !nilai.length && !adaPilihan && !pilihanLama.length) return toast("Belum ada skor yang diisi.");
-        if (final) {
-          const ok = await dialog({ title: "Kirim & kunci nilai kelompok?",
-            body: `Nilai ${pen.komponen_nama} untuk Kelompok ${pen.kelompok_no} (${aktif.length} mahasiswa) akan dikirim dan dikunci. Perubahan setelah ini memerlukan bantuan admin.`,
-            ok: "Ya, kirim nilai" });
-          if (!ok) return;
-        }
-        try {
-          btns.forEach((b) => (b.disabled = true));
-          const arg = { p_penilaian_id: penilaianId, p_skor: r.skor, p_final: final, p_tanggal: fTanggal.value || null };
-          if (pilihan) arg.p_pilihan = pilihan;
-          await q(SP().rpc("kk_kirim_nilai", arg));
-          dirty = false;
-          toast(final ? "Nilai kelompok terkirim dan dikunci." : "Draf tersimpan.", "ok");
-          if (final) location.hash = kembaliKe; else viewNilai(penilaianId);
-        } catch (e) { toast(pesanError(e), "bad"); btns.forEach((b) => (b.disabled = false)); }
-      }
-      async function bukaKunci() {
-        const alasan = await dialog({ title: "Buka kunci nilai?", body: `Nilai ${pen.komponen_nama} Kelompok ${pen.kelompok_no} akan dapat diubah lagi.`,
-          ok: "Buka kunci", danger: true, input: { label: "Alasan (wajib, tercatat)", required: true } });
-        if (!alasan) return;
-        try { await q(SP().rpc("kk_buka_kunci", { p_penilaian_id: penilaianId, p_alasan: alasan })); toast("Kunci dibuka.", "ok"); viewNilai(penilaianId); }
-        catch (e) { toast(pesanError(e), "bad"); }
+        if (final && r.terisi < r.total) return toast(`Masih ada ${r.total - r.terisi} skor kosong. Lengkapi semua butir untuk semua mahasiswa.`, "bad");
+        if (!final && r.terisi === 0 && !nilai.length && !adaCatatan && !pilihanLama.length) return toast("Belum ada skor yang diisi.");
+        if (final && !(await dialog({ title: o.judulKirim, body: `${o.tanya} Perubahan setelah ini memerlukan bantuan admin.`, ok: "Ya, kirim nilai" }))) return;
+        btns.forEach((b) => (b.disabled = true));
+        try { await o.simpan(final, r.skor, pilihan, fTanggal.value || null); }
+        catch (e) { toast(pesanError(e), "bad"); btns.forEach((b) => (b.disabled = false)); return; }
+        dirty = false;
+        o.setelah(final);
       }
       const btnDraf = h("button", { class: "btn btn-outline", type: "button", text: "Simpan draf", on: { click: () => kirim(false) } });
       const btnKirim = h("button", { class: "btn btn-primary", type: "button", text: "Kirim & kunci nilai", on: { click: () => kirim(true) } });
       const btnCetak = h("button", { class: "btn btn-ghost", type: "button", text: "Cetak", on: { click: () => window.print() } });
       const btns = [btnDraf, btnKirim];
-      const status = periode.dikunci ? h("div", { class: "notice info", text: "Periode Kemah Kerja ini sudah dikunci; nilai hanya dapat dilihat." })
-        : pen.dikunci ? h("div", { class: "notice ok" }, `Nilai sudah terkirim dan terkunci${pen.dikirim_at ? " pada " + tgl(pen.dikirim_at.slice(0, 10)) : ""}.`,
-            isAdmin ? h("button", { class: "btn btn-sm btn-danger", type: "button", style: { marginLeft: "auto" }, text: "Buka kunci", on: { click: bukaKunci } }) : " Hubungi admin bila perlu koreksi.")
-          : !bisaUbah ? h("div", { class: "notice warn", text: milikSaya ? "Penilaian komponen ini belum dibuka oleh admin." : "Hanya admin Kemah Kerja yang dapat mengisi nilai atas nama penilai." })
-            : pen.status === "draf" ? h("div", { class: "notice info", text: "Draf tersimpan. Lengkapi lalu kirim untuk mengunci nilai." }) : null;
-      const catatan = pen.catatan ? h("div", { class: "notice warn", style: { whiteSpace: "pre-wrap" }, text: pen.catatan }) : null;
 
       tampil(
-        kembali(kembaliKe, modeAdmin ? "Kembali ke admin Kemah Kerja" : "Kembali ke daftar penilaian"),
-        kepala(`Kemah Kerja · ${pen.komponen_nama}`, `Kelompok ${pen.kelompok_no}${pen.lokasi ? " · Lokasi " + pen.lokasi : ""}`,
-          `${periode.nama} · ${pen.peran_penilai || "Penilai"}: ${pen.penilai_nama || "— (diisi admin)"}`,
-          modeAdmin && bisaUbah ? h("span", { class: "mode-admin", text: pen.penilai_id ? "Mode admin: input atas nama penilai" : "Mode admin" }) : null),
+        ...o.kepalaForm,
         h("div", { class: "card" },
           h("dl", { class: "kv" },
-            h("dt", { text: "Komponen" }), h("dd", { text: `${pen.komponen_nama} — ${Number(komp.bobot || 0)}% dari nilai akhir KK` }),
-            h("dt", { text: "Anggota" }), h("dd", { text: `${aktif.length} mahasiswa aktif${anggota.length > aktif.length ? ` (${anggota.length - aktif.length} mundur)` : ""}` }),
-            h("dt", { text: "Tanggal penilaian" }), h("dd", null, bisaUbah ? fTanggal : tgl(pen.tanggal)),
+            h("dt", { text: "Komponen" }), h("dd", { text: `${komp.nama} — ${Number(komp.bobot || 0)}% dari nilai akhir KK` }),
+            h("dt", { text: "Anggota" }), h("dd", { text: o.infoAnggota }),
+            h("dt", { text: "Tanggal penilaian" }), h("dd", null, bisaUbah ? fTanggal : tgl(o.tanggal)),
             h("dt", { text: "Skala" }), h("dd", { text: "Setiap butir 0–100. Nilai komponen = rerata berbobot butir (bobot tertera di setiap butir)." }),
             komp.petunjuk ? h("dt", { text: "Petunjuk" }) : null,
             komp.petunjuk ? h("dd", null, h("details", { class: "kk-rubrik", open: window.innerWidth > 760 }, h("summary", { text: "Tampilkan petunjuk" }), h("p", { text: komp.petunjuk }))) : null)),
-        h("div", { style: { marginTop: "16px" } }, status, catatan),
+        h("div", { style: { marginTop: "16px" } }, o.status, o.keterangan ? h("div", { class: "notice info", text: o.keterangan }) : null, o.catatan ? h("div", { class: "notice warn", style: { whiteSpace: "pre-wrap" }, text: o.catatan }) : null),
         panelSoal,
-        bisaUbah ? h("p", { class: "muted small", style: { margin: "0 0 8px" }, text: "Tips: Enter pindah ke butir berikutnya; tombol “Samakan” menyalin skor ke semua anggota pada baris itu." }) : null,
+        bisaUbah ? h("p", { class: "muted small", style: { margin: "0 0 8px" }, text: "Tips: Enter pindah ke butir berikutnya; tombol “Samakan” menyalin skor ke semua mahasiswa pada baris itu." }) : null,
         h("div", { class: "table-wrap kk-wrap" }, h("table", { class: "kk-matrix" },
           h("thead", null, h("tr", null, h("th", { class: "kk-butir", scope: "col", text: "Butir penilaian" }), thMhs)),
           h("tbody", null, barisButir),
@@ -390,19 +567,22 @@
       const [komp, rekap, pen] = await Promise.all([
         komponenPeriode(aktif.id),
         q(SP().rpc("kk_rekap", { p_periode_id: aktif.id })),
-        q(SP().from("v_kk_penilaian").select("kelompok_id,kelompok_no,komponen_kode,komponen_nama,penilai_nama,penilai_kode,status,tanggal").eq("periode_id", aktif.id)),
+        q(SP().from("v_kk_penilaian").select("*").eq("periode_id", aktif.id)),
       ]);
       const fr = stK("rekap:" + aktif.id, { tab: "nilai", cari: "", kel: "", lengkap: "", urut: "kelompok", page: 1, size: 50 });
       const data = rekap;
+      const adaPolut = data.some((r) => r.polut);
       const huruf = {};
       data.forEach((r) => { if (r.huruf) huruf[r.huruf] = (huruf[r.huruf] || 0) + 1; });
-      const nilaiK = (r, k) => (r.komponen && r.komponen[k.kode]) || {};
+      const nilaiK = (r, k) => (r.komponen && r.komponen[k.kode]) || {};   // bagian: nilai tiap penilai bila komponennya dinilai dua orang (Studio tim polut)
+      const adaRata = data.some((r) => komp.some((k) => nilaiK(r, k).bagian));
+      const ketNilai = (x) => x.bagian ? "Rata-rata: " + x.bagian.map((b) => `${b.polut ? "penilai tim polut" : "dosen kelompok"} ${b.terisi ? f2(b.nilai) : "belum menilai"}`).join(", ") : x.final ? "" : "belum final";
 
       const tbody = h("tbody"), pagerBox = h("div"), info = h("span", { class: "muted small" });
       function saring() {
         const c = fr.cari.toLowerCase();
         let rows = data.filter((r) => (!c || [r.nama, r.nim, r.lokasi, "kelompok " + r.kelompok_no].some((x) => String(x || "").toLowerCase().includes(c)))
-          && (!fr.kel || String(r.kelompok_no) === fr.kel)
+          && (!fr.kel || (fr.kel === "polut" ? r.polut : String(r.kelompok_no) === fr.kel))
           && (!fr.lengkap || (fr.lengkap === "ya" ? r.nilai_akhir !== null : r.nilai_akhir === null)));
         if (fr.urut === "nama") rows.sort((a, b) => String(a.nama).localeCompare(String(b.nama), "id"));
         else if (fr.urut === "nilai") rows.sort((a, b) => (b.nilai_akhir ?? -1) - (a.nilai_akhir ?? -1));
@@ -415,8 +595,8 @@
         const awal = (fr.page - 1) * fr.size;
         isiUlang(tbody, ...potong(rows, fr).map((r, i) => h("tr", { class: "click", tabindex: 0, on: { click: () => detail(r), keydown: (e) => e.key === "Enter" && detail(r) } },
           h("td", { class: "muted", text: awal + i + 1 }), h("td", { class: "num", text: r.kelompok_no }), h("td", { class: "nowrap", text: r.nim }),
-          h("td", { class: "kk-nama" }, h("div", { text: r.nama }), r.status !== "aktif" ? h("span", { class: "badge dim", text: "mundur" }) : null),
-          komp.map((k) => { const x = nilaiK(r, k); return h("td", { class: "num" + (x.final ? "" : " kk-draf"), title: x.final ? "" : "belum final", text: x.terisi ? f2(x.nilai) : "—" }); }),
+          h("td", { class: "kk-nama" }, h("div", { text: r.nama }), r.status !== "aktif" ? h("span", { class: "badge dim", text: "mundur" }) : null, r.polut ? badgePolut() : null),
+          komp.map((k) => { const x = nilaiK(r, k); return h("td", { class: "num" + (x.final ? "" : " kk-draf"), title: ketNilai(x), text: x.terisi ? f2(x.nilai) : "—" }); }),
           h("td", { class: "num", text: r.nilai_akhir === null ? "—" : f2(r.nilai_akhir) }),
           h("td", null, r.huruf ? h("span", { class: "badge " + (r.semua_final ? "ok" : "warn"), text: r.huruf }) : h("span", { class: "badge dim", text: "Belum lengkap" })))));
         isiUlang(pagerBox, pager(rows.length, fr, isiTabel, [25, 50, 100, 200]));
@@ -428,16 +608,20 @@
         $("#dialog .dlg-foot .btn-outline").hidden = true;
         $("#dialog").classList.add("wide");
         body.append(
-          h("p", { class: "muted", text: `${r.nim}${r.lokasi ? " · Lokasi " + r.lokasi : ""}` }),
+          h("p", { class: "muted" }, `${r.nim}${r.lokasi ? " · Lokasi " + r.lokasi : ""}`, r.polut ? [" ", badgePolut()] : null),
           h("div", { class: "table-wrap" }, h("table", { class: "data" },
             h("thead", null, h("tr", null, ["Komponen", "Bobot", "Nilai", "Kontribusi", "Penilai", "Status"].map((t) => h("th", { text: t })))),
-            h("tbody", null, komp.map((k) => {
-              const x = nilaiK(r, k), p = pk.find((y) => y.komponen_kode === k.kode) || {};
-              return h("tr", null, h("td", { text: k.nama }), h("td", { class: "num", text: Number(k.bobot) + "%" }),
-                h("td", { class: "num", text: x.terisi ? f2(x.nilai) + (x.terisi < x.jumlah_butir ? "*" : "") : "—" }),
+            h("tbody", null, komp.flatMap((k) => {
+              const terpisah = !!r.polut && k.kode === "shift1";   // Shift 1 tim polut dinilai penilainya sendiri
+              const x = nilaiK(r, k), cari = (polut) => pk.find((y) => y.komponen_kode === k.kode && !!y.polut === polut) || {}, p = cari(terpisah);
+              const angka = (y) => h("td", { class: "num", text: y.terisi ? f2(y.nilai) + (y.terisi < y.jumlah_butir ? "*" : "") : "—" });
+              const status = (y) => h("td", null, y.status ? badgeStatus(y.status) : h("span", { class: "badge dim", text: "Belum ditugaskan" }));
+              return [h("tr", null, h("td", { text: k.nama + (terpisah ? " (Tim Polut)" : "") }), h("td", { class: "num", text: Number(k.bobot) + "%" }), angka(x),
                 h("td", { class: "num", text: x.terisi === x.jumlah_butir ? f2(x.kontribusi) : "—" }),
-                h("td", { class: "small", text: p.penilai_nama || (k.pengisi === "admin" ? "Admin" : "—") }),
-                h("td", null, p.status ? badgeStatus(p.status) : h("span", { class: "badge dim", text: "Belum ditugaskan" })));
+                h("td", { class: "small", text: x.bagian ? "Rata-rata dua penilai" : p.penilai_nama || (k.pengisi === "admin" ? "Admin" : "—") }),
+                x.bagian ? h("td", null, h("span", { class: "badge " + (x.final ? "ok" : "warn"), text: x.final ? "Nilai terkirim" : "Belum lengkap" })) : status(p)),
+              ...(x.bagian || []).map((b) => { const pb = cari(b.polut); return h("tr", { class: "kk-dua-penilai" }, h("td", { text: b.polut ? "Penilai tim polut" : "Dosen kelompok" }), h("td"), angka(b), h("td"),
+                h("td", { class: "small", text: pb.penilai_nama || "—" }), status(pb)); })];
             })),
             h("tfoot", null, h("tr", null, h("th", { colspan: 3, text: "Nilai akhir" }), h("th", { class: "num", text: f2(r.nilai_akhir) }),
               h("th", { colspan: 2 }, r.huruf ? h("span", { class: "badge ok", text: r.huruf }) : "—"))))));
@@ -446,9 +630,9 @@
       function csv() {
         const rows = saring();
         unduhCsv(`Rekap Nilai Kemah Kerja ${aktif.kode.replace("/", "-")} ${tglLokal()}.csv`,
-          ["Kelompok", "Lokasi", "NIM", "Nama", "Status", ...komp.map((k) => `${k.nama} (${Number(k.bobot)}%)`), "Nilai Akhir", "Huruf"],
+          ["Kelompok", "Lokasi", "NIM", "Nama", "Status", ...komp.map((k) => `${k.nama} (${Number(k.bobot)}%)`), "Nilai Akhir", "Huruf", ...(adaPolut ? ["Tim Polut"] : [])],
           rows.map((r) => [r.kelompok_no, r.lokasi, r.nim, r.nama, r.status, ...komp.map((k) => { const x = nilaiK(r, k); return x.terisi ? Number(x.nilai).toFixed(2) : ""; }),
-            r.nilai_akhir ?? "", r.huruf ?? ""]));
+            r.nilai_akhir ?? "", r.huruf ?? "", ...(adaPolut ? [r.polut ? "Ya" : ""] : [])]));
       }
       const reset = () => { fr.page = 1; isiTabel(); };
       const kelOpsi = [...new Set(data.map((r) => r.kelompok_no))].sort((a, b) => a - b);
@@ -461,6 +645,7 @@
         h("div", { class: "toolbar" },
           h("input", { class: "input grow", type: "search", placeholder: "Cari nama, NIM, lokasi…", value: fr.cari, on: { input: (e) => { fr.cari = e.target.value; reset(); } } }),
           h("select", { class: "input", on: { change: (e) => { fr.kel = e.target.value; reset(); } } }, h("option", { value: "", text: "Semua kelompok" }),
+            adaPolut ? h("option", { value: "polut", text: "Tim polut saja", selected: fr.kel === "polut" }) : null,
             kelOpsi.map((k) => h("option", { value: String(k), text: "Kelompok " + k, selected: fr.kel === String(k) }))),
           h("select", { class: "input", on: { change: (e) => { fr.lengkap = e.target.value; reset(); } } },
             [["", "Semua nilai"], ["ya", "Nilai lengkap"], ["tidak", "Belum lengkap"]].map(([k, v]) => h("option", { value: k, text: v, selected: fr.lengkap === k }))),
@@ -473,7 +658,8 @@
             h("th", { class: "num", text: "Nilai Akhir" }), h("th", { text: "Huruf" }))),
           tbody)),
         pagerBox,
-        h("p", { class: "muted small", style: { marginTop: "8px" }, text: "Angka abu-abu = penilaian belum final. Nilai akhir muncul bila semua butir semua komponen terisi; huruf kuning = ada komponen yang belum final." }));
+        h("p", { class: "muted small", style: { marginTop: "8px" }, text: "Angka abu-abu = penilaian belum final. Nilai akhir muncul bila semua butir semua komponen terisi; huruf kuning = ada komponen yang belum final."
+          + (adaRata ? " Nilai Studio tim polut = rata-rata dosen kelompok dan penilai tim polut; rinciannya tampil saat barisnya diklik." : "") }));
       const isiProgres = h("div");
       const tabs = h("div", { class: "tabs", role: "tablist" },
         [["nilai", "Rekap nilai"], ["progres", "Progres penilaian"]].map(([k, l]) => h("button", { type: "button", role: "tab", class: fr.tab === k ? "active" : "", dataset: { k },
@@ -504,24 +690,45 @@
       const [kel, pen, ang] = await Promise.all([
         q(SP().from("kk_kelompok").select("id,no,lokasi,catatan").eq("periode_id", periode.id).order("no")),
         q(SP().from("v_kk_penilaian").select("*").eq("periode_id", periode.id)),
-        q(SP().from("v_kk_anggota").select("kelompok_id,mahasiswa_id,nim,nama,status,urutan").eq("periode_id", periode.id).order("urutan")),
+        q(SP().from("v_kk_anggota").select("*").eq("periode_id", periode.id).order("urutan")),
       ]);
       const fs = stK("progres:" + periode.id + (admin ? ":a" : ""), { cari: "", saring: "", page: 1, size: 20 });
       const tbody = h("tbody"), pagerBox = h("div"), info = h("span", { class: "muted small" });
-      const penBy = {};
-      pen.forEach((p) => { penBy[p.kelompok_id + "|" + p.komponen_kode] = p; });
-      const angBy = {};
-      ang.forEach((a) => { (angBy[a.kelompok_id] ||= []).push(a); });
-      const n = (st) => pen.filter((p) => p.status === st).length;
-      const belumTugas = kel.length * komp.filter((k) => k.pengisi === "penilai").length - pen.filter((p) => p.pengisi === "penilai" && p.penilai_id).length;
+      const angBy = {}, polutKel = {};   // polutKel: anggota tim polut tiap kelompok
+      ang.forEach((a) => { (angBy[a.kelompok_id] ||= []).push(a); if (adalahPolut(a)) polutKel[a.kelompok_id] = a; });
+      const timPolut = kel.map((k) => polutKel[k.id]).filter(Boolean), penTim = ringkasPolut(pen);
+      const kompTim = timPolut.length ? komp.filter((k) => PENILAI_POLUT[k.kode] || penTim[k.kode]) : [];   // sel baris Tim Polut yang ikut dihitung: Shift 1, dan Studio bila penilainya ditentukan
+      const penBy = {}, penKel = pen.filter((p) => !p.polut);
+      penKel.forEach((p) => { penBy[p.kelompok_id + "|" + p.komponen_kode] = p; });
+      const n = (st) => penKel.filter((p) => p.status === st).length + kompTim.filter((k) => (penTim[k.kode] || { status: "belum" }).status === st).length;
+      const belumTugas = kel.length * komp.filter((k) => k.pengisi === "penilai").length - penKel.filter((p) => p.pengisi === "penilai" && p.penilai_id).length
+        + kompTim.filter((k) => !(penTim[k.kode] && penTim[k.kode].penilai_id)).length;
+      const selKomp = (isi, title, klik) => h("td", { class: "kk-sel" }, klik ? h("button", { type: "button", class: "kk-selbtn", title, on: { click: klik } }, isi) : isi);
       function sel(k, kp) {
         const p = penBy[k.id + "|" + kp.kode];
-        const isi = p ? [h("span", { class: "kk-kode", text: p.penilai_kode || (kp.pengisi === "admin" ? "Admin" : "—") }), badgeStatus(p.status),
+        return selKomp(p ? [h("span", { class: "kk-kode", text: p.penilai_kode || (kp.pengisi === "admin" ? "Admin" : "—") }), badgeStatus(p.status),
           p.jumlah_terisi && p.status !== "final" ? h("small", { class: "muted", text: `${p.jumlah_terisi}/${p.jumlah_anggota * p.jumlah_butir}` }) : null]
-          : [h("span", { class: "badge dim", text: kp.pengisi === "admin" ? "Belum diisi" : "Belum ditugaskan" })];
-        if (!admin) return h("td", { class: "kk-sel" }, isi);
-        return h("td", { class: "kk-sel" }, h("button", { type: "button", class: "kk-selbtn", title: `Kelola ${kp.nama} kelompok ${k.no}`,
-          on: { click: () => kelolaPenilaian(periode, k, kp, p, onUbah) } }, isi));
+          : [h("span", { class: "badge dim", text: kp.pengisi === "admin" ? "Belum diisi" : "Belum ditugaskan" })],
+          `Kelola ${kp.nama} kelompok ${k.no}`, admin && (() => kelolaPenilaian(periode, k, kp, p, onUbah)));
+      }
+      /** Satu baris untuk seluruh tim polut, di atas kelompok pertama. */
+      function barisTim() {
+        const strip = () => h("span", { class: "muted", text: "—" });
+        return h("tr", { class: "kk-baris-polut" }, h("td", null, h("b", { text: "Tim Polut" })),
+          h("td", { class: "small" }, h("details", null, h("summary", { text: `${timPolut.length} mahasiswa` }),
+            h("ul", { class: "kk-anggota" }, timPolut.map((a) => h("li", null, h("span", { text: a.nama }), h("small", { text: "Kel " + a.kelompok_no })))))),
+          komp.map((kp) => {
+            if (!(kp.kode in PENILAI_POLUT)) return h("td", { class: "kk-sel" }, strip());
+            const x = penTim[kp.kode], wajib = PENILAI_POLUT[kp.kode];
+            return selKomp(x ? [h("span", { class: "kk-kode", text: x.penilai_kode || "—" }), badgeStatus(x.status), x.terisi && x.status !== "final" ? h("small", { class: "muted", text: kemajuanPolut(x) }) : null]
+              : wajib ? h("span", { class: "badge dim", text: "Belum ditugaskan" }) : strip(),
+              wajib ? `Kelola penilaian tim polut di ${singkat(kp)}` : `Penilai tim polut di ${singkat(kp)} (opsional)`, admin && (() => kelolaPolut(periode, kp, x, timPolut.length, onUbah)));
+          }));
+      }
+      function tampilTim(c) {
+        const x = kompTim.map((k) => penTim[k.kode] || {});
+        return timPolut.length && (!c || ["tim polut", ...timPolut.flatMap((a) => [a.nama, a.nim]), ...x.flatMap((y) => [y.penilai_nama, y.penilai_kode])].some((t) => String(t || "").toLowerCase().includes(c)))
+          && (!fs.saring || x.some((y) => fs.saring === "belum" ? y.status !== "final" : !y.penilai_id));
       }
       function isiTabel() {
         const c = fs.cari.toLowerCase();
@@ -530,16 +737,17 @@
           const pk = komp.map((kp) => penBy[k.id + "|" + kp.kode]);
           return (!c || ["kelompok " + k.no, k.lokasi, ...a.map((x) => x.nama), ...a.map((x) => x.nim), ...pk.map((p) => p && p.penilai_nama), ...pk.map((p) => p && p.penilai_kode)]
             .some((x) => String(x || "").toLowerCase().includes(c)))
-            && (!fs.saring || (fs.saring === "belum" ? pk.some((p) => !p || p.status !== "final") : pk.some((p, i) => !p && komp[i].pengisi === "penilai")));
+            && (!fs.saring || (fs.saring === "belum" ? pk.some((p) => !p || p.status !== "final") : pk.some((p, i) => komp[i].pengisi === "penilai" && !(p && p.penilai_id))));
         });
         info.textContent = `${rows.length} dari ${kel.length} kelompok`;
-        isiUlang(tbody, ...potong(rows, fs).map((k) => {
+        const isi = potong(rows, fs);
+        isiUlang(tbody, fs.page === 1 && tampilTim(c) ? barisTim() : null, isi.map((k) => {
           const a = angBy[k.id] || [];
           return h("tr", null,
             h("td", null, admin ? h("button", { type: "button", class: "kk-kel", on: { click: () => kelolaKelompok(periode, k, a, onUbah) } }, h("b", { text: "Kel " + k.no }))
               : h("b", { text: "Kel " + k.no }), k.lokasi ? h("div", { class: "muted small", text: "Lokasi " + k.lokasi }) : null),
             h("td", { class: "small" }, h("details", null, h("summary", { text: `${a.filter((x) => x.status === "aktif").length} mahasiswa` }),
-              h("ol", { class: "kk-anggota" }, a.map((x) => h("li", { class: x.status === "mundur" ? "mundur" : "" }, h("span", { text: x.nama }), h("small", { text: x.nim })))))),
+              h("ol", { class: "kk-anggota" }, a.map((x) => h("li", { class: x.status === "mundur" ? "mundur" : "" }, h("span", { text: x.nama }), h("small", { text: x.nim }), adalahPolut(x) ? badgePolut() : null))))),
             komp.map((kp) => sel(k, kp)));
         }));
         isiUlang(pagerBox, pager(rows.length, fs, isiTabel, [10, 20, 50]));
@@ -548,7 +756,7 @@
         h("div", { class: "stats" },
           h("div", { class: "stat" }, h("b", { text: kel.length }), h("span", { text: "Kelompok" })),
           h("div", { class: "stat" }, h("b", { text: ang.filter((a) => a.status === "aktif").length }), h("span", { text: "Mahasiswa aktif" })),
-          h("div", { class: "stat" }, h("b", { text: `${n("final")}/${kel.length * komp.length}` }), h("span", { text: "Penilaian final" })),
+          h("div", { class: "stat" }, h("b", { text: `${n("final")}/${kel.length * komp.length + kompTim.length}` }), h("span", { text: "Penilaian final" })),
           h("div", { class: "stat warn" }, h("b", { text: n("draf") }), h("span", { text: "Draf" })),
           h("div", { class: "stat warn" }, h("b", { text: Math.max(0, belumTugas) }), h("span", { text: "Penilai belum ditugaskan" }))),
         h("div", { class: "toolbar" },
@@ -557,8 +765,9 @@
             [["", "Semua kelompok"], ["belum", "Ada penilaian belum final"], ["tugas", "Ada penilai belum ditugaskan"]].map(([k, v]) => h("option", { value: k, text: v, selected: fs.saring === k }))),
           info),
         admin && kel.length ? h("p", { class: "muted small", style: { margin: "-4px 0 8px" },
-          text: "Klik “Kel …” untuk mengubah anggota (tambah, pindah, tukar, keluarkan) tanpa unggah ulang CSV; klik sel komponen untuk penugasan penilai." }) : null,
-        kel.length ? h("div", { class: "table-wrap" }, h("table", { class: "data kk-progres" },
+          text: "Klik “Kel …” untuk mengubah anggota (tambah, pindah, tukar, keluarkan) atau memilih tim polut tanpa unggah ulang CSV; klik sel komponen untuk penugasan penilai." }) : null,
+        timPolut.length && timPolut.length < kel.length ? h("div", { class: "notice warn", text: `Belum punya tim polut: Kelompok ${kel.filter((k) => !polutKel[k.id]).map((k) => k.no).join(", ")}. Seluruh anggotanya dinilai dosen Shift 1 kelompok.` }) : null,
+        kel.length ? h("div", { class: "table-wrap" }, h("table", { class: "data kk-progres kk-rapat" },
           h("thead", null, h("tr", null, h("th", { text: "Kelompok" }), h("th", { text: "Anggota" }), komp.map((k) => h("th", { title: k.nama, text: `${singkat(k)} · ${Number(k.bobot)}%` })))),
           tbody)) : h("div", { class: "empty", text: admin ? "Belum ada kelompok. Unggah daftar kelompok lewat tab “Upload kelompok (CSV)”." : "Belum ada kelompok pada periode ini." }),
         kel.length ? pagerBox : null);
@@ -579,7 +788,7 @@
         return tampil(kepala("Kemah Kerja · Admin", "Kelola Kemah Kerja", "Belum ada periode."),
           h("button", { class: "btn btn-primary", type: "button", text: "+ Periode baru", on: { click: () => periodeBaru(null) } }));
       }
-      const komp = await komponenPeriode(aktif.id);
+      const [komp, jadwal] = await Promise.all([komponenPeriode(aktif.id), MON.ambilJadwal(aktif.id).catch(() => null)]);   // jadwal hanya keterangan: gagal dibaca tidak menutup halaman ini
       const panel = {
         kelompok: h("div"), upload: h("div"), penilai: h("div"), lokasi: h("div"), nilai: h("div"), komponen: h("div"),
       };
@@ -617,9 +826,11 @@
           h("dl", { class: "kv" },
             h("dt", { text: "Periode" }), h("dd", null, aktif.nama, " ", h("span", { class: "badge " + (aktif.dikunci ? "dim" : aktif.status === "berjalan" ? "ok" : ""), text: aktif.dikunci ? "Dikunci" : STATUS_PERIODE[aktif.status] })),
             h("dt", { text: "Tanggal" }), h("dd", { text: aktif.tanggal_mulai ? `${tgl(aktif.tanggal_mulai)} – ${tgl(aktif.tanggal_selesai)}` : "—" }),
+            h("dt", { text: "Jadwal shift" }), h("dd", { text: !jadwal ? "Tidak dapat dibaca. Muat ulang halaman." : jadwal.length ? MON.teksJadwal(jadwal) : "Belum diatur (diperlukan untuk Monitoring Progress dan presensi)" }),
             h("dt", { text: "Komponen" }), h("dd", { text: komp.map((k) => `${singkat(k)} ${Number(k.bobot)}%`).join(" · ") + (total !== 100 ? `  (total ${total}% — periksa!)` : "") })),
           h("div", { class: "actions", style: { marginTop: "12px" } },
-            h("button", { class: "btn btn-sm btn-outline", type: "button", text: "Ubah keterangan periode", on: { click: () => ubahPeriode(aktif) } }))),
+            h("button", { class: "btn btn-sm btn-outline", type: "button", text: "Ubah keterangan periode", on: { click: () => ubahPeriode(aktif) } }),
+            aktif.dikunci || !jadwal ? null : h("button", { class: "btn btn-sm btn-outline", type: "button", text: "Atur jadwal shift", on: { click: () => MON.aturJadwal(aktif, viewAdmin) } }))),
         aktif.dikunci ? h("div", { class: "notice info", text: "Periode dikunci: semua data dan nilai beku. Buka kunci (dengan alasan) bila perlu koreksi." }) : null,
         !aktif.dikunci && tutupSemua ? h("div", { class: "notice warn", text: "Semua komponen masih tertutup: dosen sudah melihat kartu kelompoknya (bertanda “Belum dibuka”) tetapi belum bisa mengisi nilai. Buka komponen di tab “Komponen & rubrik”." }) : null,
         aktif.catatan ? h("div", { class: "notice warn", style: { whiteSpace: "pre-wrap" }, text: aktif.catatan }) : null,
@@ -657,8 +868,8 @@
     }
     async function kunciPeriode(p, kunci) {
       if (kunci) {
-        const pen = await q(SP().from("v_kk_penilaian").select("status").eq("periode_id", p.id));
-        const belum = pen.filter((x) => x.status !== "final").length;
+        const pen = await q(SP().from("v_kk_penilaian").select("*").eq("periode_id", p.id));
+        const belum = pen.filter((x) => !x.polut).concat(Object.values(ringkasPolut(pen))).filter((x) => x.status !== "final").length;
         const ok = await dialog({ title: "Kunci periode?", ok: "Kunci periode",
           body: `${belum ? `Masih ada ${belum} penilaian yang belum final. ` : ""}Setelah dikunci, kelompok, penugasan, dan nilai ${p.nama} tidak dapat diubah.` });
         if (!ok) return;
@@ -687,12 +898,53 @@
       });
     }
 
+    /** Pilihan dosen untuk dialog penugasan; `kosong` = teks pilihan tanpa dosen. */
+    const pilihDosen = (dosen, pilih, kosong, disabled) => h("select", { class: "input", disabled, "aria-label": "Dosen penilai" }, h("option", { value: "", text: kosong }),
+      dosen.filter((d) => d.status !== "Nonaktif" || d.orang_id === pilih).map((d) => h("option", { value: d.orang_id, text: `${d.kode_dosen || "—"} · ${d.nama_gelar}`, selected: d.orang_id === pilih })));
+
+    /** Menyimpan penugasan (RPC kk_atur_penilai). Draf tim polut di Studio yang akan ikut hilang ditanyakan dulu. */
+    async function simpanPenugasan(periode, data) {
+      const kirim = (d) => q(SP().rpc("kk_atur_penilai", { p_periode_id: periode.id, p_data: d }));
+      const res = await kirim(data), galat = [...(res.galat || [])];
+      let n = res.diubah;
+      for (const t of res.konfirmasi || []) {
+        if (!(await dialog({ title: "Kosongkan penilai tim polut?", body: t.pesan, ok: "Hapus draf dan kosongkan", danger: true }))) continue;
+        const r = await kirim([{ tim_polut: true, komponen_id: t.komponen_id, penilai_id: null, hapus_nilai: true }]);
+        n += r.diubah; galat.push(...(r.galat || []));
+      }
+      if (galat.length) toast(galat.map((g) => g.pesan).join(" "), "bad");
+      if (n || !(galat.length || (res.konfirmasi || []).length)) toast(`${n} penugasan disimpan.`, "ok");
+    }
+
+    /** Dialog admin untuk satu sel baris Tim Polut: satu dosen untuk semua kelompok, kemajuannya, dan pintu ke formulirnya. x = ringkasPolut()[kode]. */
+    async function kelolaPolut(periode, kp, x, jumlah, onUbah) {
+      const dosen = await api.dosenList(), dlg = $("#dialog"), wajib = PENILAI_POLUT[kp.kode], nama = singkat(kp), final = !!x && x.terkirim > 0;
+      const awal = (x && x.penilai_id) || "";
+      const fPenilai = pilihDosen(dosen, awal, wajib ? "— pilih dosen —" : "— tidak ada (cukup dosen kelompok) —", periode.dikunci || final);
+      const tombol = (kelas, teks, klik) => h("button", { class: "btn " + kelas, type: "button", text: teks, on: { click: klik } });
+      async function simpan() {
+        dlg.close();
+        if (fPenilai.value === awal) return;
+        try { await simpanPenugasan(periode, [{ tim_polut: true, komponen_id: kp.id, penilai_id: fPenilai.value || null }]); } catch (e) { toast(pesanError(e), "bad"); }
+        onUbah && onUbah();
+      }
+      isiUlang(dlg,
+        h("div", { class: "dlg-body" }, h("h2", { text: `${nama} · Tim Polut` }),
+          h("p", { class: "muted small", text: `${jumlah} mahasiswa, satu utusan dari setiap kelompok. ` + (wajib ? `Di ${nama} mereka dinilai satu dosen, terpisah dari kelompoknya.`
+            : `Opsional: bila dosennya dipilih, ia menilai tim polut di samping dosen kelompoknya, dan nilai ${nama} mereka menjadi rata-rata keduanya. Nilai akhir mereka baru lengkap setelah kedua penilai mengirim.`) }),
+          x ? h("p", null, badgeStatus(x.status), " ", h("span", { class: "muted small", text: kemajuanPolut(x) })) : null,
+          h("div", { class: "field" }, h("label", { text: "Penilai seluruh tim polut" }), fPenilai),
+          final ? h("p", { class: "muted small", text: "Ada nilai yang sudah terkirim. Buka kunci dulu di formulirnya untuk mengganti penilai." }) : null),
+        h("div", { class: "dlg-foot", style: { flexWrap: "wrap" } }, tombol("btn-outline", "Tutup", () => dlg.close()),
+          x ? tombol("btn-outline", periode.dikunci || x.status === "final" ? "Lihat nilai" : "Isi nilai (admin)", () => { dlg.close(); location.hash = tautanPolut(periode.id, kp.kode, null, true); }) : null,
+          periode.dikunci || final ? null : tombol("btn-primary", "Simpan", simpan)));
+      dlg.oncancel = null;
+      dlg.showModal();
+    }
+
     async function kelolaPenilaian(periode, kel, kp, p, onUbah) {
       const dosen = await api.dosenList();
-      const fPenilai = kp.pengisi === "penilai" ? h("select", { class: "input", disabled: periode.dikunci || (p && p.dikunci) },
-        h("option", { value: "", text: "— pilih dosen —" }),
-        dosen.filter((d) => d.status !== "Nonaktif" || (p && d.orang_id === p.penilai_id))
-          .map((d) => h("option", { value: d.orang_id, text: `${d.kode_dosen || "—"} · ${d.nama_gelar}`, selected: p && d.orang_id === p.penilai_id }))) : null;
+      const fPenilai = kp.pengisi === "penilai" ? pilihDosen(dosen, p && p.penilai_id, "— pilih dosen —", periode.dikunci || !!(p && p.dikunci)) : null;
       const fTgl = h("input", { class: "input", type: "date", value: (p && p.tanggal) || "", disabled: periode.dikunci || (p && p.dikunci) });
       const dlg = $("#dialog");
       const tutup = () => dlg.close();
@@ -776,11 +1028,30 @@
       let anggota = anggotaAwal || [], lain = [], dibuka = null;
       const tbody = h("tbody"), pesanBox = h("div");
       async function muatAnggota() {
-        const semua = await q(SP().from("v_kk_anggota").select("kelompok_id,kelompok_no,mahasiswa_id,nim,nama,email,status,urutan,catatan,data_kk,ada_nilai")
+        const semua = await q(SP().from("v_kk_anggota").select("*")
           .eq("periode_id", periode.id).order("kelompok_no").order("urutan"));
         anggota = semua.filter((a) => a.kelompok_id === kel.id);
         lain = semua.filter((a) => a.kelompok_id !== kel.id && !a.ada_nilai);
         isiAnggota();
+      }
+      /** Mengganti tim polut mengubah siapa yang menilainya; draf skor yang tidak berlaku lagi baru dihapus setelah disetujui. */
+      async function pilihPolut(a, polut, hapus = false) {
+        tbody.querySelectorAll("input, button, select").forEach((el) => { el.disabled = true; });
+        try {
+          const r = await q(SP().rpc("kk_kelola_anggota", { p_kelompok_id: kel.id, p_aksi: "polut", p_data: { mahasiswa_id: a.mahasiswa_id, polut, hapus_nilai: hapus } }));
+          if (r.perlu_konfirmasi) {
+            const batal = () => { isiUlang(pesanBox); isiAnggota(); };
+            isiUlang(pesanBox, h("div", { class: "notice warn kk-tanya" }, h("span", { text: r.pesan }),
+              h("div", { class: "actions" }, h("button", { class: "btn btn-sm btn-danger", type: "button", text: "Hapus draf dan ganti", on: { click: () => pilihPolut(a, polut, true) } }),
+                h("button", { class: "btn btn-sm btn-outline", type: "button", text: "Batal", on: { click: batal } }))));
+            pesanBox.querySelector(".btn-outline").focus();
+            return;
+          }
+          berubah = true;
+          toast(r.pesan, "ok");
+          isiUlang(pesanBox, r.peringatan.length ? h("div", { class: "notice warn", text: r.peringatan.map((w) => w.pesan).join(" ") }) : null);
+          await muatAnggota();
+        } catch (e) { toast(pesanError(e), "bad"); isiAnggota(); }
       }
       async function aksi(nama, data, tombol) {
         if (tombol) tombol.disabled = true;
@@ -820,8 +1091,11 @@
           aksi("tukar", { mahasiswa_id: a.mahasiswa_id, dengan: fTukar.value }, e.currentTarget);
         } } });
         [[fKet, simpanKet], [fKel, pindah]].forEach(([f, b]) => f.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); b.click(); } }));
-        return h("tr", { class: "prgg-edit" }, h("td", { colspan: 5 },
+        return h("tr", { class: "prgg-edit" }, h("td", { colspan: 6 },
           h("div", { class: "prgg-edit-isi" },
+            adalahPolut(a) ? h("div", { class: "prgg-edit-grup" }, h("b", { class: "small", text: "Tim polut" }),
+              h("div", { class: "prgg-edit-baris" }, h("button", { class: "btn btn-sm btn-outline", type: "button", text: "Lepas dari tim polut", on: { click: () => pilihPolut(a, false) } }),
+                h("span", { class: "muted small", text: "Untuk mengganti orangnya, cukup pilih anggota lain di kolom Polut." }))) : null,
             h("div", { class: "prgg-edit-grup" }, h("b", { class: "small", text: "Keterangan" }), h("div", { class: "prgg-edit-baris" }, fKet, simpanKet)),
             a.data_kk ? h("div", { class: "prgg-edit-grup" }, h("b", { class: "small", text: "Data mahasiswa" }),
               h("div", { class: "prgg-edit-baris" }, fNama, fEmail, simpanData))
@@ -854,10 +1128,12 @@
             h("td", null, h("div", { text: a.nama }), a.email ? h("small", { class: "muted", text: a.email }) : null,
               a.catatan ? h("small", { class: "muted", text: "Ket.: " + a.catatan }) : null,
               a.ada_nilai ? h("span", { class: "badge dim kk-mini", text: "bernilai" }) : null),
+            h("td", { class: "kk-pilih-polut" }, h("input", { type: "radio", name: "polut", checked: adalahPolut(a), disabled: off || a.status !== "aktif", "aria-label": "Tim polut " + a.nim,
+              title: "Jadikan tim polut kelompok ini", on: { change: () => pilihPolut(a, true) } })),
             h("td", null, sStatus),
             h("td", { class: "nowrap" }, off ? null : [ubah, keluar]));
           return dibuka === a.mahasiswa_id && !off ? [baris, barisEdit(a)] : [baris];
-        }) : [h("tr", null, h("td", { colspan: 5, class: "muted", text: "Belum ada anggota." }))]);
+        }) : [h("tr", null, h("td", { colspan: 6, class: "muted", text: "Belum ada anggota." }))]);
       }
       const tNim = h("input", { class: "input", placeholder: "23/521212/TK/57490", "aria-label": "NIM anggota baru" });
       const tNama = h("input", { class: "input", placeholder: "Nama (wajib bila NIM belum terdaftar)", "aria-label": "Nama anggota baru" });
@@ -904,10 +1180,10 @@
             h("button", { class: "btn btn-primary btn-sm", type: "button", text: "Simpan data kelompok", on: { click: simpan } })),
           h("h3", { class: "prgg-sub", text: "Anggota" }),
           h("p", { class: "muted small", style: { margin: "0 0 8px" }, text: off ? "Periode dikunci." :
-            "Perubahan anggota langsung tersimpan (tanpa unggah ulang CSV). Mahasiswa “mundur” tidak dinilai; yang sudah bernilai tidak bisa dipindah, ditukar, atau dikeluarkan." }),
+            "Perubahan anggota langsung tersimpan (tanpa unggah ulang CSV). Mahasiswa “mundur” tidak dinilai; yang sudah bernilai tidak bisa dipindah, ditukar, atau dikeluarkan. Polut = utusan kelompok di tim poligon utama, yang di Shift 1 dinilai penilai tim polut." }),
           pesanBox,
           h("div", { class: "table-wrap" }, h("table", { class: "data prgg-anggota" },
-            h("thead", null, h("tr", null, ["#", "NIM", "Nama", "Status", ""].map((t) => h("th", { text: t })))), tbody)),
+            h("thead", null, h("tr", null, ["#", "NIM", "Nama", "Polut", "Status", ""].map((t) => h("th", { text: t })))), tbody)),
           off ? null : h("div", { class: "prgg-tambah" }, h("b", { class: "small", text: "Tambah anggota" }),
             h("div", { class: "prgg-edit-baris" }, tNim, tNama, tEmail, tBtn),
             h("p", { class: "muted small", style: { margin: "4px 0 0" }, text: "Mahasiswa yang sudah terdaftar cukup NIM-nya. Bila ia anggota kelompok lain di periode ini (dan belum bernilai), ia dipindah ke kelompok ini." }))),
@@ -917,7 +1193,7 @@
       dlg.oncancel = (e) => { if (!off && ubahData() && !tutupPaksa) { e.preventDefault(); btnTutup.click(); } };
       isiAnggota();
       dlg.showModal();
-      try { await muatAnggota(); } catch (e) { isiUlang(tbody, h("tr", null, h("td", { colspan: 5, class: "muted", text: pesanError(e) }))); }
+      try { await muatAnggota(); } catch (e) { isiUlang(tbody, h("tr", null, h("td", { colspan: 6, class: "muted", text: pesanError(e) }))); }
     }
 
     /* --------------------------------------------------------- CSV */
@@ -976,6 +1252,9 @@
         res.galat.length ? h("div", { class: "card" }, h("h2", { text: `Galat (${res.galat.length})` }),
           h("div", { class: "table-wrap" }, h("table", { class: "data" }, h("thead", null, h("tr", null, h("th", { text: "Baris" }), h("th", { text: "Masalah" }))),
             h("tbody", null, res.galat.map((g) => h("tr", null, h("td", { class: "num", text: g.baris ?? "—" }), h("td", { text: g.pesan }))))))) : null,
+        (res.polut || []).length ? h("div", { class: "card" }, h("h2", { text: `Tim polut (${res.polut.length})` }),
+          h("p", { class: "muted small", text: `Orang pertama setiap kelompok di file ${res.disimpan ? "ditetapkan" : "akan ditetapkan"} sebagai tim polut. Bila bukan dia, ganti di dialog kelompok (tab “Kelompok & progres”).` }),
+          h("ul", { class: "kk-polut-daftar" }, res.polut.map((x) => h("li", null, h("b", { text: `Kel ${x.kelompok}` }), h("span", { text: x.nama }))))) : null,
         (res.peringatan || []).length ? h("div", { class: "card" }, h("h2", { text: `Catatan (${res.peringatan.length})` }),
           h("ul", { class: "kk-list" }, res.peringatan.slice(0, 300).map((g) => h("li", { text: (g.baris ? `Baris ${g.baris}: ` : "") + g.pesan })))) : null);
     }
@@ -1031,6 +1310,7 @@
         h("div", { class: "card" }, h("h2", { text: "1. Siapkan file" }),
           h("p", null, "Satu baris per mahasiswa dengan kolom ", h("code", { text: "kelompok, nim, nama, email" }),
             ". Pemisah boleh koma (,) atau titik koma (;). Nama wajib bila NIM belum terdaftar; email opsional. ",
+            "Orang pertama di setiap kelompok otomatis menjadi tim polut dan dapat diganti kemudian. ",
             "Dosen penilai diatur di tab “Atur penilai”, lokasi di tab “Lokasi (peta)”."),
           h("div", { class: "actions", style: { marginTop: "10px" } },
             h("a", { class: "btn btn-outline btn-sm", href: "assets/template/kk_kelompok.csv", download: "template_kelompok_kk.csv", text: "Unduh template CSV" }),
@@ -1165,18 +1445,20 @@
 
     /* ================================================================ ATUR PENILAI (interaktif) */
     async function panelPenilai(periode, komp, onUbah) {
-      const kompP = komp.filter((k) => k.pengisi === "penilai");
       const [kel, ang, pen, dosen] = await Promise.all([
         q(SP().from("kk_kelompok").select("id,no,lokasi").eq("periode_id", periode.id).order("no")),
-        q(SP().from("kk_anggota").select("kelompok_id,status").eq("periode_id", periode.id)),
-        q(SP().from("v_kk_penilaian").select("kelompok_id,komponen_id,penilai_id,status,dikunci").eq("periode_id", periode.id)),
+        q(SP().from("v_kk_anggota").select("*").eq("periode_id", periode.id)),
+        q(SP().from("v_kk_penilaian").select("*").eq("periode_id", periode.id)),
         api.dosenList(),
       ]);
+      const kompP = komp.filter((k) => k.pengisi === "penilai"), nPolut = ang.filter(adalahPolut).length, penTim = ringkasPolut(pen);
+      const idSel = (kelId, k) => kelId + "|" + k.id, TIM = "tim";   // TIM = baris Tim Polut: satu dosen untuk semua kelompok
       if (!kel.length) return h("div", { class: "empty", text: "Belum ada kelompok. Unggah daftar kelompok lewat tab “Upload kelompok (CSV)”." });
       const aktifDosen = dosen.filter((d) => d.status !== "Nonaktif");
       const namaDosen = Object.fromEntries(dosen.map((d) => [d.orang_id, d]));
       const awal = {}, kunci = {}, sel = {}, cek = {};
-      pen.forEach((p) => { awal[p.kelompok_id + "|" + p.komponen_id] = p.penilai_id || ""; kunci[p.kelompok_id + "|" + p.komponen_id] = p.dikunci; });
+      pen.filter((p) => !p.polut).forEach((p) => { const key = idSel(p.kelompok_id, { id: p.komponen_id }); awal[key] = p.penilai_id || ""; kunci[key] = p.dikunci; });
+      kompP.forEach((kp) => { awal[idSel(TIM, kp)] = kp.penilai_polut_id || ""; });
       const nAng = {};
       ang.filter((a) => a.status === "aktif").forEach((a) => { nAng[a.kelompok_id] = (nAng[a.kelompok_id] || 0) + 1; });
       const beku = periode.dikunci;
@@ -1188,12 +1470,10 @@
       const btnBatal = h("button", { class: "btn btn-outline", type: "button", text: "Batalkan", disabled: true, on: { click: () => { dirty = false; onUbah && onUbah(); } } });
       const bebanBox = h("div");
       function perubahan() {
-        const out = [];
-        kel.forEach((k) => kompP.forEach((kp) => {
-          const key = k.id + "|" + kp.id, el = sel[key];
-          if (el && el.value !== (awal[key] || "")) out.push({ kelompok_id: k.id, komponen_id: kp.id, penilai_id: el.value || null });
-        }));
-        return out;
+        return Object.entries(sel).filter(([key, el]) => el.value !== (awal[key] || "")).map(([key, el]) => {
+          const [baris, komponen] = key.split("|");
+          return { ...(baris === TIM ? { tim_polut: true } : { kelompok_id: baris }), komponen_id: Number(komponen), penilai_id: el.value || null };
+        });
       }
       function segar() {
         const ub = perubahan();
@@ -1202,21 +1482,22 @@
         btnSimpan.disabled = btnBatal.disabled = !ub.length;
         dirty = ub.length > 0;
         // beban dosen (langsung dari pilihan di layar)
-        const beban = {};
+        const beban = {};   // dosen → { kel: { komponen: jumlah kelompok }, tim: { komponen: true }, total }
         Object.entries(sel).forEach(([key, el]) => {
           if (!el.value) return;
-          const kp = kompP.find((x) => String(x.id) === key.split("|")[1]);
-          (beban[el.value] ||= {})[kp.kode] = ((beban[el.value] || {})[kp.kode] || 0) + 1;
+          const [asal, kol] = key.split("|"), b = (beban[el.value] ||= { kel: {}, tim: {}, total: 0 });
+          b.total++;
+          if (asal === TIM) b.tim[kol] = true; else b.kel[kol] = (b.kel[kol] || 0) + 1;
         });
-        const baris = Object.entries(beban).map(([id, b]) => ({ d: namaDosen[id] || { nama: "?" }, b, total: Object.values(b).reduce((a, c) => a + c, 0) }))
+        const baris = Object.entries(beban).map(([id, b]) => ({ d: namaDosen[id] || { nama: "?" }, ...b }))
           .sort((a, b) => b.total - a.total || String(a.d.nama).localeCompare(String(b.d.nama), "id"));
-        const kosong = kel.length * kompP.length - Object.values(sel).filter((el) => el.value).length;
+        const kosong = Object.entries(sel).filter(([key, el]) => !el.value && !opsional.has(key)).length;
         isiUlang(bebanBox, h("details", { class: "card kk-beban" },
           h("summary", null, h("b", { text: "Beban dosen" }), h("span", { class: "muted small", text: ` · ${baris.length} dosen · ${kosong} sel belum ada penilai` })),
           h("div", { class: "table-wrap", style: { marginTop: "10px" } }, h("table", { class: "data" },
             h("thead", null, h("tr", null, h("th", { text: "Dosen" }), kompP.map((k) => h("th", { class: "num", text: singkat(k) })), h("th", { class: "num", text: "Total" }))),
             h("tbody", null, baris.map((x) => h("tr", null, h("td", null, h("b", { text: x.d.kode_dosen || "" }), " ", x.d.nama),
-              kompP.map((k) => h("td", { class: "num", text: x.b[k.kode] || "" })), h("td", { class: "num", text: x.total }))))))));
+              kompP.map((k) => h("td", { class: "num", text: [x.kel[k.id], x.tim[k.id] && "Polut"].filter(Boolean).join(" + ") })), h("td", { class: "num", text: x.total }))))))));
       }
       // isi massal
       const mKomp = h("select", { class: "input", "aria-label": "Komponen" }, kompP.map((k) => h("option", { value: k.id, text: k.nama })));
@@ -1226,7 +1507,7 @@
         if (!dipilih.length) return toast("Centang dulu kelompok yang akan diisi.");
         let lewat = 0;
         dipilih.forEach((k) => {
-          const el = sel[k.id + "|" + mKomp.value];
+          const el = sel[idSel(k.id, { id: mKomp.value })];
           if (el.disabled) { lewat++; return; }
           if (mDosen.value && !Array.from(el.options).some((o) => o.value === mDosen.value)) el.append(...opsi(mDosen.value).slice(1).filter((o) => o.value === mDosen.value));
           el.value = mDosen.value;
@@ -1235,13 +1516,24 @@
         toast(`${dipilih.length - lewat} kelompok diisi${lewat ? `, ${lewat} dilewati (nilai sudah final)` : ""}. Klik “Simpan perubahan”.`);
       }
       const cekSemua = h("input", { type: "checkbox", "aria-label": "Pilih semua kelompok", on: { change: (e) => kel.forEach((k) => { cek[k.id].checked = e.target.checked; }) } });
-      const tbody = h("tbody", null, kel.map((k) => {
+      const opsional = new Set();   // sel yang boleh kosong
+      const barisTim = !nPolut ? null : h("tr", { class: "kk-baris-polut" }, h("td"),
+        h("td", { class: "nowrap" }, h("b", { text: "Tim Polut" }), h("div", { class: "muted small", text: `${nPolut} mhs` })),
+        kompP.map((kp) => {
+          if (!(kp.kode in PENILAI_POLUT)) return h("td", { class: "muted", text: "—" });
+          const key = idSel(TIM, kp), x = penTim[kp.kode], final = !!x && x.terkirim > 0, wajib = PENILAI_POLUT[kp.kode];
+          if (!wajib) opsional.add(key);
+          sel[key] = h("select", { class: "input kk-pilih", disabled: beku || final, title: final ? "Ada nilai tim polut yang sudah final — buka kunci dulu untuk mengganti penilai" : "",
+            "aria-label": `Penilai tim polut ${singkat(kp)}`, on: { change: segar } }, opsi(awal[key], wajib ? "—" : "— opsional —"));
+          return h("td", null, sel[key], final ? h("span", { class: "badge ok kk-mini", text: x.status === "final" ? "final" : `${x.terkirim}/${x.orang} final` }) : null);
+        }));
+      const tbody = h("tbody", null, barisTim, kel.map((k) => {
         cek[k.id] = h("input", { type: "checkbox", "aria-label": `Pilih kelompok ${k.no}` });
         return h("tr", null,
           h("td", null, cek[k.id]),
           h("td", { class: "nowrap" }, h("b", { text: "Kel " + k.no }), h("div", { class: "muted small", text: `${nAng[k.id] || 0} mhs${k.lokasi ? " · Lokasi " + k.lokasi : ""}` })),
           kompP.map((kp) => {
-            const key = k.id + "|" + kp.id;
+            const key = idSel(k.id, kp);
             const el = h("select", { class: "input kk-pilih", disabled: beku || !!kunci[key], title: kunci[key] ? "Nilai sudah final — buka kunci dulu untuk mengganti penilai" : "",
               "aria-label": `${kp.nama} kelompok ${k.no}`, on: { change: segar } }, opsi(awal[key] || ""));
             sel[key] = el;
@@ -1253,22 +1545,21 @@
         if (!ub.length) return;
         try {
           btnSimpan.disabled = true;
-          const res = await q(SP().rpc("kk_atur_penilai", { p_periode_id: periode.id, p_data: ub }));
+          await simpanPenugasan(periode, ub);
           dirty = false;
-          if (res.galat && res.galat.length) toast(res.galat.map((g) => g.pesan).join(" "), "bad");
-          toast(`${res.diubah} penugasan disimpan.`, "ok");
           onUbah && onUbah();
         } catch (e) { toast(pesanError(e), "bad"); btnSimpan.disabled = false; }
       }
       const wrap = h("div", null,
         beku ? h("div", { class: "notice info", text: "Periode dikunci; penugasan tidak dapat diubah." }) : null,
         h("p", { class: "muted", style: { marginBottom: "10px" },
-          text: "Pilih dosen untuk setiap kelompok dan komponen, atau centang beberapa kelompok lalu pakai “Isi massal”. Perubahan baru tersimpan setelah klik “Simpan perubahan”." }),
+          text: "Pilih dosen untuk setiap kelompok dan komponen, atau centang beberapa kelompok lalu pakai “Isi massal”. Perubahan baru tersimpan setelah klik “Simpan perubahan”."
+            + (nPolut ? " Baris “Tim Polut” berlaku untuk seluruh tim polut: di Shift 1 mereka dinilai terpisah dari kelompoknya; di Studio opsional, dan nilainya dirata-rata dengan nilai dosen kelompok." : "") }),
         beku ? null : h("div", { class: "toolbar kk-massal" }, h("b", { text: "Isi massal:" }), mKomp, mDosen,
           h("button", { class: "btn btn-outline btn-sm", type: "button", text: "Terapkan ke kelompok tercentang", on: { click: terapkanMassal } })),
-        h("div", { class: "table-wrap" }, h("table", { class: "data kk-penilai" },
+        h("div", { class: "table-wrap" }, h("table", { class: "data kk-penilai kk-rapat" },
           h("thead", null, h("tr", null, h("th", null, cekSemua), h("th", { text: "Kelompok" }),
-            kompP.map((k) => h("th", { title: k.nama, text: `${singkat(k)} · ${k.peran_penilai || "Penilai"}` })))), tbody)),
+            kompP.map((k) => h("th", { title: k.nama }, singkat(k), h("small", { text: k.peran_penilai || "Penilai" }))))), tbody)),
         bebanBox,
         beku ? null : h("div", { class: "scorebar" }, infoUbah, h("div", { class: "actions" }, btnBatal, btnSimpan)));
       segar();
@@ -1359,6 +1650,11 @@
       L.control.scale({ imperial: false }).addTo(peta);
       return peta;
     }
+    /** Gaya poligon di peta admin dan Peta Lokasi dosen: hijau = ditempati kelompok, kuning putus-putus = belum. */
+    const GAYA_LOKASI = {
+      ada: { color: "#15803d", weight: 2, fillColor: "#22c55e", fillOpacity: .25 },
+      belum: { color: "#f2b705", weight: 2, dashArray: "4 4", fillOpacity: .08 },
+    };
     /** Luas disimpan dalam m²; ditampilkan dalam hektare (utama) dan m². */
     const fHa = (m2) => (Number(m2) / 10000).toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: Number(m2) < 10000 ? 4 : 2 });
     const fM2 = (m2) => Number(m2).toLocaleString("id-ID", { maximumFractionDigits: Number(m2) < 100 ? 1 : 0 });
@@ -1706,7 +2002,7 @@
       const petaEl = h("div", { class: "kk-peta" });
       const daftar = h("div", { class: "kk-lokasi-daftar" });
       const lapis = {};
-      const warna = (l) => kelByLok[l.id] ? { color: "#15803d", weight: 2, fillColor: "#22c55e", fillOpacity: .25 } : { color: "#f2b705", weight: 2, dashArray: "4 4", fillOpacity: .08 };
+      const warna = (l) => kelByLok[l.id] ? GAYA_LOKASI.ada : GAYA_LOKASI.belum;
       const labelLok = (l) => kelByLok[l.id] ? `${l.kode} · Kel ${kelByLok[l.id].no}` : l.kode;
       async function tetapkan(kelId, lokId) {
         const lain = lokId ? kelByLok[lokId] : null;
@@ -1773,18 +2069,135 @@
           h("p", { class: "muted small", style: { marginTop: "6px" }, text: "Klik poligon untuk menetapkan kelompok. Hijau = sudah dipakai, kuning putus-putus = belum." })), daftar));
     }
 
+    /* ================================================================ PETA LOKASI (seluruh dosen, hanya-baca) */
+    /** Seluruh dosen (bukan penguji tamu) dan pengelola KK. Penjaga sebenarnya ada di server: private.kk_boleh_peta(). */
+    function bolehPeta() {
+      const { me, isAdmin, isPantau } = F();
+      return isAdmin || isPantau || (me.jenis || []).includes("dosen");
+    }
+    const KUNCI_PETA = "sipintas.kk.periode.peta";
+    /** Periode bawaan: pilihan di halaman ini, lalu periode terbaru yang belum selesai, lalu periode terbaru. */
+    function periodePeta(list) {
+      let id = null;
+      try { id = sessionStorage.getItem(KUNCI_PETA); } catch (_) { /* abaikan */ }
+      return list.find((p) => p.id === id) || list.find((p) => p.status !== "selesai" && !p.dikunci) || list[0] || null;
+    }
+    let petaDosen = null;   // peta Leaflet yang sedang tampil; dibuang sebelum halaman digambar ulang
+    async function viewPeta() {
+      if (!bolehPeta()) {
+        return halamanError("Belum ada akses Peta Lokasi", "Peta lokasi Kemah Kerja hanya untuk dosen serta admin dan pemantau Kemah Kerja.",
+          h("a", { class: "btn btn-primary", href: "#/", text: "Ke beranda SIPINTAS" }));
+      }
+      memuat();
+      if (petaDosen) { petaDosen.remove(); petaDosen = null; }
+      try { await gambarPeta(); }
+      catch (e) {
+        console.error(e);
+        halamanError("Peta tidak dapat dimuat", pesanError(e), h("button", { class: "btn btn-primary", type: "button", text: "Coba lagi", on: { click: viewPeta } }));
+      }
+    }
+    async function gambarPeta() {
+      const periode = await daftarPeriode(true);   // selalu segar: admin bisa saja baru memasang set lokasi
+      const aktif = periodePeta(periode);
+      const kepalaPeta = (sub, kanan) => kepala("Kemah Kerja · Peta Lokasi", "Peta Lokasi Kemah Kerja", sub, kanan);
+      if (!aktif) return tampil(kepalaPeta("Belum ada periode Kemah Kerja."));
+      const [data, L] = await Promise.all([
+        q(SP().rpc("kk_peta", { p_periode_id: aktif.id })),
+        aktif.lokasi_set_id ? muatLeaflet() : null,
+      ]);
+      const { lokasi, tanpa_lokasi: tanpa } = data;
+      const opsi = periode.filter((p) => p.lokasi_set_id || p.id === aktif.id);
+      const pilih = opsi.length > 1 ? pilihPeriode(opsi, aktif, viewPeta, KUNCI_PETA) : h("span", { class: "badge dim", text: aktif.nama });
+      if (!lokasi.length) {
+        return tampil(kepalaPeta(null, pilih), h("div", { class: "empty", text: `Peta lokasi ${aktif.nama} belum disiapkan. ` +
+          (F().isAdmin ? "Unggah atau pilih set lokasi di Admin Kemah Kerja → Lokasi (peta)." : "Peta akan tampil setelah admin Kemah Kerja memasang lokasinya.") }));
+      }
+
+      const terisi = lokasi.filter((l) => l.kelompok).length;
+      const lapis = {}, baris = {};
+      const petaEl = h("div", { class: "kk-peta kk-peta-dosen", role: "region", "aria-label": `Peta lokasi ${aktif.nama}` });
+      const daftar = h("div", { class: "table-wrap kk-peta-daftar" }, h("table", { class: "data" },
+        h("thead", null, h("tr", null, ["ID", "Lokasi", "Luas", "Kelompok", "Progres"].map((t) => h("th", { text: t })))),
+        h("tbody", null, lokasi.map((l) => (baris[l.id] = h("tr", { class: "click", on: { click: () => fokus(l) } },
+          h("td", { text: l.fid }),
+          h("td", null, h("button", { type: "button", class: "kk-kel", title: "Tampilkan di peta", "aria-label": `Tampilkan lokasi ${l.kode} di peta` }, h("b", { text: l.kode }))),
+          h("td", { class: "nowrap", text: l.luas === null ? "—" : `${fHa(l.luas)} ha` }),
+          h("td", { class: "nowrap" }, l.kelompok ? h("b", { text: `Kel ${l.kelompok.no}` }) : h("span", { class: "muted", text: "Belum" })),
+          h("td", null, l.kelompok ? MON.progresPeta(l.kelompok, true) : null)))))));
+
+      function isiPopup(l) {
+        const butir = (nama, isi) => [h("dt", { text: nama }), h("dd", null, isi)];
+        return h("div", { class: "kk-popup" }, h("b", { text: `Lokasi ${l.kode}` }), h("dl", { class: "kv" },
+          butir("ID", l.fid), butir("Luas", fLuas(l.luas)),
+          butir("Kelompok", l.kelompok ? h("b", { text: l.kelompok.no }) : h("span", { class: "muted", text: "Belum ditetapkan" })),
+          l.kelompok ? butir("Progres", MON.progresPeta(l.kelompok)) : null));
+      }
+      /** Poligon yang popup-nya terbuka ditebalkan dan barisnya disorot (gulir hanya di dalam panel daftar, bukan halaman). */
+      function tandai(l, ya) {
+        const tr = baris[l.id];
+        lapis[l.id].setStyle({ weight: ya ? 5 : 2 });
+        tr.classList.toggle("pilih", ya);
+        if (!ya) return;
+        lapis[l.id].bringToFront();
+        const atas = tr.offsetTop - tr.parentElement.offsetTop;
+        if (atas < daftar.scrollTop || tr.offsetTop + tr.offsetHeight > daftar.scrollTop + daftar.clientHeight) daftar.scrollTop = tr.offsetTop - daftar.clientHeight / 2;
+      }
+      function fokus(l) {
+        petaEl.scrollIntoView({ block: "nearest" });   // di ponsel, daftar ada di bawah peta
+        petaDosen.once("moveend", () => lapis[l.id].openPopup());
+        petaDosen.fitBounds(lapis[l.id].getBounds(), { maxZoom: 17, padding: [60, 60] });
+      }
+
+      tampil(kepalaPeta(terisi ? `${lokasi.length} lokasi, ${terisi} sudah ditempati kelompok.` : `${lokasi.length} lokasi. Kelompok belum ditetapkan oleh admin Kemah Kerja.`, pilih),
+        h("div", { class: "kk-peta-layout" },
+          h("div", null, petaEl, h("div", { class: "kk-legenda" },
+            h("span", null, h("i", { class: "ada" }), "Ditempati kelompok"), h("span", null, h("i", { class: "belum" }), "Belum ditetapkan"),
+            h("span", { class: "muted", text: "Klik poligon atau baris tabel untuk rincian." }))),
+          h("div", null, daftar,
+            terisi && tanpa.length ? h("p", { class: "muted small kk-peta-catatan", text: `Kelompok yang lokasinya belum ditetapkan: ${tanpa.join(", ")}.` }) : null,
+            terisi ? h("p", { class: "muted small kk-peta-catatan", text: "Progres: Shift 1 kerangka, Shift 2 detil, Shift 3 plotting. Klik untuk membuka progres kelompok." }) : null)));
+      if (!petaEl.isConnected) return;   // pengguna sudah pindah halaman saat data dimuat
+
+      petaDosen = petaDasar(L, petaEl);
+      lokasi.forEach((l) => {
+        const label = h("span", null, l.kode, l.kelompok ? h("small", { text: `Kel ${l.kelompok.no}` }) : null);
+        lapis[l.id] = L.geoJSON(l.geom, { style: l.kelompok ? GAYA_LOKASI.ada : GAYA_LOKASI.belum })
+          .bindTooltip(label, { permanent: true, direction: "center", className: "kk-label" + (l.kelompok ? " ok" : "") })
+          .bindPopup(() => isiPopup(l), { minWidth: 230 })
+          .on("popupopen", () => tandai(l, true)).on("popupclose", () => tandai(l, false))
+          .addTo(petaDosen);
+      });
+      /** Bila lebih dari separuh poligon tampak lebih kecil dari labelnya, label hanya memuat kode lokasi agar tidak bertumpuk. */
+      function aturLabel() {
+        const kecil = lokasi.filter((l) => {
+          const b = lapis[l.id].getBounds(), p = petaDosen.latLngToLayerPoint(b.getNorthWest()), r = petaDosen.latLngToLayerPoint(b.getSouthEast());
+          return r.x - p.x < 42 || r.y - p.y < 32;
+        }).length;
+        petaEl.classList.toggle("ringkas", kecil > lokasi.length / 2);
+        lokasi.forEach((l) => lapis[l.id].getTooltip().update());   // lebar label berubah → posisi tengah dihitung ulang
+      }
+      petaDosen.fitBounds(L.featureGroup(Object.values(lapis)).getBounds(), { padding: [24, 24], animate: false });
+      aturLabel();
+      petaDosen.on("zoomend", aturLabel);
+    }
+
     /* ================================================================ HUB & ROUTER */
     async function jumlahMenunggu() {
       const rows = await q(SP().from("v_kk_kartu").select("status,periode_dikunci,dibuka"));
       return rows.filter(perluDinilai).length;
     }
-    async function route(s) {
+    const MON = window.SipintasKKMonitoring(api, { KR, isiUlang, stK, daftarPeriode, pilihPeriode, periodePeta, KUNCI_PETA, bolehPeta, formDialog, unduhCsv, petaLokasiDialog, badgePolut,
+      setUbah: (ya) => { dirty = ya; } });
+    async function route(s, params) {
       if (!s.length) return viewBeranda();
       if (s[0] === "nilai" && s[1]) return viewNilai(s[1]);
+      if (s[0] === "polut" && s[1]) return viewPolut(s[1], params);
+      if (s[0] === "peta") return viewPeta();
+      if (s[0] === "monitoring") return MON.route(s.slice(1), params);
       if (s[0] === "rekap") return viewRekap();
       if (s[0] === "admin") return viewAdmin();
       return halamanError("Halaman tidak ditemukan", "Alamat yang Anda buka tidak tersedia.", h("a", { class: "btn btn-primary", href: KR(), text: "Ke Kemah Kerja" }));
     }
-    return { route, jumlahMenunggu, sedangMengubah: () => dirty, batalUbah: () => { dirty = false; } };
+    return { route, jumlahMenunggu, bolehPeta, sedangMengubah: () => dirty, batalUbah: () => { dirty = false; } };
   };
 })();

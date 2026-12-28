@@ -77,7 +77,8 @@ with sync_playwright() as pw:
     a.goto(BASE + "#/skripsi/admin"); wait_ready(a)
     a.fill("input[type=search]", NIM_REVISI); a.wait_for_timeout(600)
     cek(a.locator("text=Revisi > 1 bulan").count() >= 1, "lencana Revisi > 1 bulan")
-    a.locator("table tbody tr").first.click(); wait_ready(a)
+    a.locator("table tbody tr").first.click()
+    a.wait_for_selector("h1:not(:has-text('Kelola Data Skripsi'))"); wait_ready(a)   # halaman lama tetap tampil sampai data siap
     a.click("button:has-text('Seminar Akhir')") if a.locator("button.tab:has-text('Seminar Akhir')").count() else None
     btn = a.locator("button:has-text('Sidang ulang (revisi tidak selesai)')")
     cek(btn.count() == 1, "tombol sidang ulang tersedia")
@@ -98,3 +99,4 @@ with sync_playwright() as pw:
 errs = [e for e in errors if "404" not in e]
 print("console errors (selain 404 foto):", errs[:5])
 print("HASIL:", "LULUS" if not gagal and not errs else f"GAGAL {gagal}")
+if gagal or errs: raise SystemExit(1)

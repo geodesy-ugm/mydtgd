@@ -73,6 +73,9 @@ select (:'hasil'::jsonb ->> 'ok')::boolean and (:'hasil'::jsonb ->> 'disimpan'):
   select :'hasil';
   select 1/0;
 \endif
+-- unggah pertama menetapkan tim polut (aturannya diuji di 04e); dilepas di sini supaya uji di bawah berlaku untuk kelompok biasa
+select sipintas.kk_kelola_anggota(a.kelompok_id, 'polut', jsonb_build_object('mahasiswa_id', a.mahasiswa_id, 'polut', false)) from sipintas.kk_anggota a where a.periode_id = :'per' and a.polut \g /dev/null
+select pg_temp.cek((:'hasil'::jsonb -> 'ringkasan' ->> 'tim_polut')::int = 2 and not exists (select 1 from sipintas.kk_anggota where periode_id = :'per' and polut), 'impor menetapkan 2 tim polut; keduanya dapat dilepas');
 select sipintas.kk_atur_penilai(:'per', (
   select jsonb_agg(jsonb_build_object('kelompok_id', kl.id, 'komponen_id', k.id, 'penilai_id', d.orang_id))
   from sipintas.kk_kelompok kl join sipintas.kk_komponen k on k.periode_id = kl.periode_id
@@ -125,7 +128,7 @@ select m.nim as nim_induk from core.mahasiswa m join core.orang o on o.id = m.or
  where coalesce(o.catatan, '') !~* '(kemah kerja|\mKK\M)'
    and not exists (select 1 from sipintas.kk_anggota a where a.mahasiswa_id = m.orang_id and a.periode_id = :'per') order by m.nim limit 1 \gset
 select sipintas.kk_kelola_anggota(:'kel2', 'tambah', '{"nim":" 23/999105/tk/99105 ","nama":"Uji  Lima"}') ->> 'pesan' as p \gset
-select pg_temp.cek(:'p' like 'Mahasiswa baru 23/999105/TK/99105 – Uji Lima%'
+select pg_temp.cek(:'p' like 'Mahasiswa baru 23/999105/TK/99105 - Uji Lima%'
    and (select o.catatan from core.orang o where o.id = pg_temp.mhs('23/999105/TK/99105')) = 'Dibuat oleh admin Kemah Kerja'
    and pg_temp.kel_no('23/999105/TK/99105', :'per') = 2,
    'tambah mahasiswa baru ke kelompok 2 (NIM dinormalkan, ditandai dibuat admin KK)');
