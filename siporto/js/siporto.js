@@ -12,6 +12,8 @@
    * Kurikulum: S1-2021 (CPL a–k), S1-2026 (CPL a–j), S2-2021, S3-2021. Rekap/time series/portofolio mahasiswa
      memakai "lensa" kurikulum; nilai dari kurikulum lain dikonversi lewat padanan PI (Kelola → Kurikulum).
    * Grafik SVG tanpa pustaka; DOCX (docx), PDF (jsPDF) & BoK (d3-hierarchy) dari js/vendor — dimuat saat dibutuhkan.
+     PDF portofolio mahasiswa digambar js/pdf-mahasiswa.js (format assets/template/template_portofolio_mahasiswa.docx);
+     banyak mahasiswa sekaligus dikemas dalam ZIP (pizzip).
    * DOM dibangun dengan textContent (tanpa innerHTML dari data) — aman dari XSS.
    ========================================================================== */
 (function () {
@@ -287,8 +289,9 @@
 
   /* ================================================================ GRAFIK NILAI 0–100 (garis standar) & RADAR */
   const WARNA = ["#2f74e6", "#f2b705", "#15803d", "#c2410c", "#7c3aed", "#0891b2", "#be185d", "#475569", "#65a30d", "#b91c1c"];
-  const fmt2 = (v) => (v === null || v === undefined || v === "" || Number.isNaN(Number(v)) ? "—" : Number(v).toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
-  const n2 = (v) => (v === null || v === undefined || v === "" ? null : Math.round(Number(v) * 100) / 100);
+  /** Bulatkan 2 desimal persis seperti database (numeric): galat biner dibuang dulu, mis. 91,41499999999999 → 91,415 → 91,42. */
+  const n2 = (v) => (v === null || v === undefined || v === "" ? null : Math.round(Number((Number(v) * 100).toFixed(6))) / 100);
+  const fmt2 = (v) => (v === null || v === undefined || v === "" || Number.isNaN(Number(v)) ? "—" : n2(v).toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
   function evaluasi(v) {
     if (v === null || v === undefined) return "—";
     return v < 60 ? "Kurang" : v < 70 ? "Cukup" : v < 80 ? "Baik" : "Sangat Baik";
@@ -510,14 +513,16 @@
   }
   function swal(opsi) {
     if (window.Swal) return swalFire(Object.assign({ confirmButtonColor: "#1b5fd1", confirmButtonText: "Mengerti" }, opsi));
-    return dialog({ title: opsi.title, body: opsi.text, ok: opsi.confirmButtonText || "OK" });
+    return dialog({ title: opsi.title, body: opsi.text, isi: opsi.html || null, ok: opsi.confirmButtonText || "OK" });
   }
+  const skrip = new Map();   // src → janji muat; yang gagal dibuang supaya bisa dicoba lagi tanpa memuat ulang halaman
   function muatSkrip(src) {
-    return new Promise((ok, gagal) => {
-      if (document.querySelector(`script[data-src="${src}"]`)) return ok();
-      const sc = h("script", { src, dataset: { src } }); sc.onload = ok; sc.onerror = () => gagal(new Error("Gagal memuat " + src));
+    if (!skrip.has(src)) skrip.set(src, new Promise((ok, gagal) => {
+      const sc = h("script", { src }); sc.onload = ok;
+      sc.onerror = () => { sc.remove(); skrip.delete(src); gagal(new Error(`Gagal memuat ${src} — periksa koneksi internet lalu coba lagi.`)); };
       document.head.append(sc);
-    });
+    }));
+    return skrip.get(src);
   }
   const fInput = (label, attrs, hint) => h("div", { class: "field" }, h("label", { text: label }), h("input", Object.assign({ class: "input" }, attrs)), hint ? h("div", { class: "hint", text: hint }) : null);
 
@@ -694,7 +699,9 @@
   function formBaru(p) {
     return { penawaran_id: p ? p.penawaran_id : null, kelas: "A", jumlah_cpmk: p && p.jumlah_cpmk ? p.jumlah_cpmk : null,
       cpl: p ? [...(p.cpl || [])] : [], bobot: { TUGAS: "", KUIS: "", LAPORAN: "", UTS: "", UAS: "", PROJECT: "" },
-      asesmen: [], mahasiswa: [], file: null, jumlah_mhs: "", hasil: null, evaluasi: "", rencana: "", ganti: false };
+      asesmen: [], mahasiswa: [], file: null, jumlah_mhs: "", hasil: null, evaluasi: "", rencana: "", ganti: false,
+      nama_beda: [], nim_curiga: [],     // perlu diperiksa: NIM tercatat atas nama lain · NIM belum dikenal tetapi mirip (lihat tanyaNim)
+      nama_ganti: [], nim_tetap: [] };   // sudah dipastikan dosen: nama tercatat diperbarui · NIM di file dipertahankan
   }
   const simpanDraf = debounce(() => { if (F) { const { hasil, ...x } = F; simpanLokal(DRAF, Object.assign({}, x, { sem: stBuat.sem, waktu: Date.now() })); } }, 400);
   const stBuat = { sem: null, daftar: [], pen: null };
@@ -859,7 +866,7 @@
       kartuKat, wadahAs, h("details", { class: "det", open: true }, h("summary", null, h("b", { text: "Rangkuman komponen rencana asesmen" })), wadahRing));
     // ---------- nilai mahasiswa
     function gambarNilai() {
-      const n = F.mahasiswa.length;
+      const n = F.mahasiswa.length, a = F.nama_beda.length, b = F.nim_curiga.length;
       ganti(wadahNilai,
         h("div", { class: "form-grid" },
           fInput("Jumlah mahasiswa (untuk form kosong)", { type: "number", min: 1, max: 500, value: F.jumlah_mhs || "", on: { input: (e) => { F.jumlah_mhs = e.target.value; simpanDraf(); } } }),
@@ -869,7 +876,10 @@
             h("button", { class: "btn btn-gold", type: "button", on: { click: (e) => sibuk(e.currentTarget, hitung, "Menghitung…") } }, svg(IK.kalk, 15), "3. Hitung capaian"))),
         n ? h("div", { class: "notice ok" }, h("span", null, h("strong", { text: `${n} mahasiswa` }), ` terbaca${F.file ? " dari " + F.file : ""} · ${F.asesmen.length} item nilai. `,
           h("button", { class: "linkbtn", type: "button", text: "Lihat nilai", on: { click: lihatNilai } })))
-          : h("p", { class: "muted small", text: "Form nilai berisi kolom No, NIM, Nama, dan satu kolom per item asesmen dengan judul \"Deskripsi/PI\". Pemisah koma atau titik koma diterima. NIM wajib diisi." }));
+          : h("p", { class: "muted small", text: "Form nilai berisi kolom No, NIM, Nama, dan satu kolom per item asesmen dengan judul \"Deskripsi/PI\". Pemisah koma atau titik koma diterima. NIM wajib diisi." }),
+        a + b ? h("div", { class: "notice warn" }, h("span", null, h("strong", { text: `${a + b} NIM perlu diperiksa.` }),
+          !b ? " Sudah tercatat atas nama lain. " : !a ? " Belum dikenal, tetapi mirip mahasiswa yang sudah tercatat. " : ` ${a} tercatat atas nama lain, ${b} belum dikenal tetapi mirip mahasiswa yang sudah tercatat. `,
+          h("button", { class: "linkbtn", type: "button", text: "Periksa NIM", on: { click: async () => { if ((await tanyaNim("Nanti saja", true)) === "bersih") toast("Semua NIM sudah sesuai.", "ok"); } } }))) : null);
     }
     function unduhForm() {
       const masalah = cekAsesmen(); if (masalah) return toast(masalah, "bad");
@@ -915,16 +925,94 @@
         mhs.push({ nim, nama, skor });
       });
       if (galatList.length) return swal({ icon: "error", title: "Ada nilai yang perlu diperbaiki", text: galatList.slice(0, 8).join(" · ") + (galatList.length > 8 ? ` · dan ${galatList.length - 8} lainnya` : "") });
-      F.mahasiswa = mhs; F.file = f.name; F.hasil = null; gambarNilai(); ganti(wadahHasil); simpanDraf();
+      F.mahasiswa = mhs; F.file = f.name; F.hasil = null; F.nama_beda = []; F.nim_curiga = []; F.nama_ganti = []; F.nim_tetap = []; gambarNilai(); ganti(wadahHasil); simpanDraf();
       toast(`${mhs.length} mahasiswa terbaca.`, "ok");
-      if (lebih.length) swal({ icon: "warning", title: "Nilai melebihi maksimal", text: `${lebih.length} nilai melebihi nilai maksimal (mis. ${lebih.slice(0, 3).join("; ")}). Tetap dihitung apa adanya — periksa bila tidak disengaja.` });
+      if (lebih.length) await swal({ icon: "warning", title: "Nilai melebihi maksimal", text: `${lebih.length} nilai melebihi nilai maksimal (mis. ${lebih.slice(0, 3).join("; ")}). Tetap dihitung apa adanya — periksa bila tidak disengaja.` });
+      await tanyaNim("Nanti saja", true);
+    }
+    // ---------- periksa NIM & nama: NIM yang tercatat atas nama lain, dan NIM belum dikenal tetapi mirip → dosen memilih yang benar
+    /** Periksa di server lalu tanya dosen. → "bersih" (tidak ada yang perlu ditanyakan), "beres" (sudah dipilih), "gagal" (tidak bisa diperiksa;
+     *  tidak menghalangi unggah/simpan), atau false (ditunda dosen). */
+    async function tanyaNim(teksBatal, kabari) {
+      const isian = F, args = { p_penawaran: pen.penawaran_id, p_mahasiswa: F.mahasiswa.map((m) => ({ nim: m.nim, nama: m.nama })) };
+      let gagal = null;
+      const [beda, mirip] = await Promise.all(["cek_nama", "cek_nim"].map((fn) => rpc(fn, args).catch((e) => { gagal = e; return null; })));
+      if (F !== isian) return false;   // formulir sudah diganti selama menunggu
+      if (gagal && kabari) toast("NIM belum bisa diperiksa: " + pesanError(gagal), "bad");
+      if (beda) F.nama_beda = beda.filter((x) => !F.nama_ganti.includes(x.nim));   // yang gagal diperiksa: daftar terakhir tetap berlaku
+      if (mirip) F.nim_curiga = mirip.filter((x) => !F.nim_tetap.includes(x.nim));
+      gambarNilai(); simpanDraf();
+      return F.nama_beda.length + F.nim_curiga.length ? dialogNim(teksBatal) : gagal ? "gagal" : "bersih";
+    }
+    function dialogNim(teksBatal) {
+      const beda = F.nama_beda, mirip = F.nim_curiga, ditanya = new Set([...beda, ...mirip].map((x) => x.i));
+      const nimLain = new Set(F.mahasiswa.filter((_, i) => !ditanya.has(i)).map((m) => String(m.nim).toUpperCase().replace(/\s/g, "")));   // baris yang tidak ditanyakan
+      const pilihan = new Map();   // urutan baris → { jenis: "nim" | "nama" | "baru" | "tetap", nim, nama }
+      const sekaligus = { nim: [], nama: [], baru: [], mirip: [] };   // radio yang ikut tombol "pilih sekaligus"
+      const terap = h("button", { class: "btn btn-primary", type: "button", text: "Terapkan", disabled: true });
+      const nanti = h("button", { class: "btn btn-outline", type: "button", text: teksBatal });
+      const galatNim = h("div", { class: "notice bad", role: "alert", hidden: true });
+      const opsi = (x, nilai, isi, ket, grup, mati) => {
+        const r = h("input", { type: "radio", name: "nim" + x.i, disabled: !!mati, on: { change: () => { pilihan.set(x.i, nilai); galatNim.hidden = true; terap.disabled = pilihan.size < ditanya.size; } } });
+        if (grup && !mati) sekaligus[grup].push(r);
+        return h("label", { class: "nim-opsi" + (mati ? " mati" : "") }, r, h("span", null, isi, h("small", { text: ket })));
+      };
+      /** Pilihan memakai NIM mahasiswa tercatat `m`; tidak bisa dipilih bila NIM itu dipakai baris lain yang sudah benar. */
+      const opsiNim = (x, m, isi, grup, ket = "") => { const ada = nimLain.has(m.nim);
+        return opsi(x, { jenis: "nim", nim: m.nim, nama: m.nama }, isi, ada ? "NIM ini sudah ada di baris lain file Anda. Bila orangnya sama, hapus salah satu barisnya lalu unggah ulang."
+          : ket + [m.mk ? `Tercatat di ${m.mk} mata kuliah` : "Belum punya nilai di SIPORTO", m.induk ? "terdaftar di data mahasiswa MyDTGD" : null].filter(Boolean).join(" · "), grup, ada); };
+      const mono = (isi) => h("span", { class: "mono" }, isi), tebal = (teks) => h("b", { text: teks });
+      const sorot = (nim, acuan) => { const a = acuan.split("/"); return nim.split("/").flatMap((x, j) => [j ? "/" : "", x === a[j] ? x : h("mark", { text: x })]); };
+      const kotak = (x, tambahan, isi) => h("fieldset", { class: "nim-cek" }, h("legend", null, "Di file: ", mono(x.nim), " ", tebal(x.nama || "(tanpa nama)"), tambahan), isi);
+      const barisBeda = beda.map((x) => kotak(x, [" · tercatat atas nama ", tebal(x.tercatat)], [
+        x.mirip.map((m) => opsiNim(x, m, ["Ganti NIM dengan ", mono(m.nim), " ", tebal(m.nama)], x.mirip.length === 1 ? "nim" : null, "Nama di file sudah benar, NIM-nya yang keliru. ")),
+        opsi(x, { jenis: "nama", nim: x.nim, nama: x.tercatat }, ["Pakai nama tercatat ", tebal(x.tercatat)], "NIM di file sudah benar, namanya yang keliru.", "nama"),
+        opsi(x, { jenis: "baru", nim: x.nim, nama: x.nama }, ["Perbarui nama tercatat jadi ", tebal(x.nama)], "NIM dan nama di file sudah benar. Nama di semua portofolio mahasiswa ini ikut berubah.", "baru")]));
+      const barisMirip = mirip.map((x) => { const pasti = x.mirip.filter((m) => m.nama_sama).length === 1;
+        return kotak(x, null, [
+          x.mirip.map((m) => opsiNim(x, m, ["Ganti dengan ", mono(sorot(m.nim, x.nim)), " ", tebal(m.nama), m.nama_sama ? null : h("span", { class: "badge warn", text: "nama berbeda" })], pasti && m.nama_sama ? "mirip" : null)),
+          opsi(x, { jenis: "tetap", nim: x.nim }, ["Tetap pakai ", mono(x.nim)], "NIM di file sudah benar, atau ini memang mahasiswa lain.")]); });
+      const pilihSemua = (grup, teks) => sekaligus[grup].length > 1 ? h("button", { class: "linkbtn", type: "button", text: teks(sekaligus[grup].length), on: { click: () => sekaligus[grup].forEach((r) => r.click()) } }) : null;
+      const bergeser = beda.length >= 3 && beda.length >= F.mahasiswa.length * 0.2;
+      return new Promise((selesai) => {
+        const { dlg, tutup } = bukaBesar("Periksa NIM mahasiswa", `${pen.nama} · kelas ${F.kelas}`, h("div", { class: "nim-daftar" },
+          beda.length ? h("section", null, h("h3", { text: "Nama di file berbeda dari pemilik NIM" }),
+            h("p", { text: "NIM berikut sudah tercatat atas nama lain. Pilih mana yang benar, karena nilainya masuk ke pemilik NIM." }),
+            bergeser ? h("div", { class: "notice bad" }, h("span", null, h("strong", { text: `${beda.length} dari ${F.mahasiswa.length} nama tidak cocok.` }),
+              " Biasanya karena kolom NIM dan Nama bergeser di file. Bila begitu, tutup dialog ini, perbaiki file, lalu unggah ulang.")) : null,
+            beda.length > 1 ? h("div", { class: "nim-semua" }, h("span", { class: "muted small", text: "Untuk semua:" }), pilihSemua("nim", (n) => `Ganti NIM sesuai nama (${n})`),
+              pilihSemua("nama", (n) => `Pakai nama tercatat (${n})`), pilihSemua("baru", (n) => `Perbarui nama tercatat (${n})`)) : null, barisBeda) : null,
+          mirip.length ? h("section", null, h("h3", { text: "NIM belum dikenal, tetapi mirip" }),
+            h("p", { text: "NIM berikut mirip mahasiswa yang sudah tercatat. Kemungkinan salah ketik. Pilih yang benar supaya nilai mahasiswa tidak terpecah ke dua NIM." }),
+            pilihSemua("mirip", (n) => `Pilih NIM tercatat untuk ${n} mahasiswa yang namanya sama`), barisMirip) : null,
+          galatNim, h("p", { class: "muted small", text: "Ragu? Cocokkan dulu dengan SIMASTER. Bila tidak ada pilihan yang benar, tutup dialog ini, perbaiki file, lalu unggah ulang. Isian Anda tersimpan sebagai draf." })), [nanti, terap]);
+        let hasil = false;
+        dlg.addEventListener("close", () => selesai(hasil), { once: true });
+        nanti.onclick = () => tutup();
+        terap.onclick = async () => {
+          const dipakai = [...pilihan.values()].map((p) => p.nim), ganda = dipakai.find((nim, j) => dipakai.indexOf(nim) !== j);
+          if (ganda) {
+            galatNim.textContent = `NIM ${ganda} dipakai untuk ${dipakai.filter((nim) => nim === ganda).length} baris. Satu mahasiswa hanya boleh satu baris.`;
+            galatNim.hidden = false; galatNim.scrollIntoView({ block: "nearest" }); return;
+          }
+          const jml = { nim: 0, nama: 0, baru: 0, tetap: 0 };
+          pilihan.forEach((p) => { jml[p.jenis] += 1; });
+          if (jml.baru > 2 && !(await dialog({ title: `Perbarui ${jml.baru} nama tercatat?`, ok: "Perbarui", danger: true,
+            body: `${jml.baru} nama tercatat akan diganti dengan nama di file, di semua portofolio mereka. Lanjutkan hanya bila NIM dan nama di file sudah sama dengan SIMASTER.` }))) return;
+          pilihan.forEach((p, i) => { if (p.jenis === "baru") F.nama_ganti.push(p.nim); else if (p.jenis === "tetap") F.nim_tetap.push(p.nim); else Object.assign(F.mahasiswa[i], { nim: p.nim, nama: p.nama }); });
+          F.nama_beda = []; F.nim_curiga = []; hasil = "beres";
+          gambarNilai(); simpanDraf(); tutup(true);
+          toast(([jml.nim && `${jml.nim} NIM diganti dengan yang sudah tercatat`, jml.nama && `${jml.nama} nama mengikuti yang tercatat`,
+            jml.baru && `${jml.baru} nama tercatat diperbarui saat disimpan`].filter(Boolean).join(", ") || "NIM di file dipertahankan") + ".", "ok");
+        };
+      });
     }
     function lihatNilai() {
       bukaBesar("Nilai mahasiswa", pen.nama + " · kelas " + F.kelas, h("div", { class: "table-wrap tinggi" }, h("table", { class: "data compact" },
         h("thead", null, h("tr", null, h("th", { text: "NIM" }), h("th", { text: "Nama" }), F.asesmen.map((a) => h("th", { class: "num", text: `${a.deskripsi}/${a.pi}` })))),
         h("tbody", null, F.mahasiswa.map((m) => h("tr", null, h("td", { class: "mono nowrap", text: m.nim }), h("td", { text: m.nama }), F.asesmen.map((_, j) => h("td", { class: "num", text: m.skor[j + 1] ?? "" }))))))));
     }
-    const payload = () => ({ jumlah_cpmk: F.jumlah_cpmk, cpl: F.cpl, bobot_kategori: F.bobot, evaluasi: F.evaluasi, rencana: F.rencana,
+    const payload = () => ({ jumlah_cpmk: F.jumlah_cpmk, cpl: F.cpl, bobot_kategori: F.bobot, evaluasi: F.evaluasi, rencana: F.rencana, ganti_nama: F.nama_ganti,
       asesmen: F.asesmen.map((a) => ({ cpmk: Number(a.cpmk), tipe: a.tipe, deskripsi: (a.deskripsi || "").trim(), bobot: Number(a.bobot) || 0, maks: Number(a.maks), cpl: a.cpl, pi: a.pi })),
       mahasiswa: F.mahasiswa.map((m) => ({ nim: m.nim, nama: m.nama, skor: m.skor })) });
     async function hitung() {
@@ -951,6 +1039,7 @@
     async function simpan(btn) {
       const masalah = cekAsesmen(); if (masalah) return toast(masalah, "bad");
       if (!F.mahasiswa.length) return toast("Unggah nilai mahasiswa terlebih dahulu.", "bad");
+      if (!(await sibuk(btn, () => tanyaNim("Batal simpan"), "Memeriksa NIM…"))) return toast("Belum disimpan. Periksa NIM-nya dulu.", "bad");
       let gantiOk = F.ganti;
       try {
         const c = await rpc("cek_porto", { p_penawaran: pen.penawaran_id, p_kelas: F.kelas });
@@ -1089,7 +1178,7 @@
   /* ================================================================ DOCX */
   async function siapDocx() { await muatSkrip("js/vendor/docx-8.5.0.umd.js"); return window.docx; }
   async function logoBuf() { try { return await (await fetch("assets/logo_ugm_transparan.png")).arrayBuffer(); } catch (_) { return null; } }
-  function unduhBlob(blob, nama) { const a = h("a", { href: URL.createObjectURL(blob), download: nama }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 3000); }
+  function unduhBlob(blob, nama) { const a = h("a", { href: URL.createObjectURL(blob), download: nama }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
   /** d = {mk:{kode,nama,jenjang,kurikulum_id}, kelas, semester, dosen[], asesmen[], capaian{cpmk,cpl,pi}, evaluasi, rencana} */
   async function docxPortoMk(d) {
     const D = await siapDocx();
@@ -1298,9 +1387,15 @@
 
   /* ================================================================ PORTOFOLIO MAHASISWA */
   const stMhs = { jen: "S1", daftar: null, nim: null, lensa: "", data: null, pilih: new Set(), cari: "", angk: "", page: { page: 1, size: 20 }, lensaEkspor: "" };
+  /** Kurikulum bawaan satu angkatan: aturan private.sp_kurikulum_mhs (Kelola → Kurikulum → "Mulai angkatan"); angkatan yang lebih tua
+   *  dari semua kurikulum memakai kurikulum tertua. */
+  function lensaBawaan(jen, angkatan) {
+    const xs = [...kurJenjang(jen)].sort((a, b) => (b.angkatan_mulai || 0) - (a.angkatan_mulai || 0) || b.tahun - a.tahun);
+    return xs.find((k) => !k.angkatan_mulai || k.angkatan_mulai <= angkatan) || xs[xs.length - 1];
+  }
   async function halamanMahasiswa(param) {
     renderNav("mahasiswa");
-    if (param.get("nim")) stMhs.nim = param.get("nim");
+    if (param.get("nim") && param.get("nim") !== stMhs.nim) { stMhs.nim = param.get("nim"); stMhs.lensa = ""; }
     memuat();
     if (!stMhs.daftar || stMhs.daftar.jen !== stMhs.jen) stMhs.daftar = { jen: stMhs.jen, rows: await rpc("daftar_mahasiswa", { p_jenjang: stMhs.jen }) };
     const cari = h("input", { class: "input", type: "search", placeholder: "Ketik NIM atau nama…", autocomplete: "off" });
@@ -1313,7 +1408,8 @@
     const wadah = h("div"), wadahEkspor = h("div");
     async function muatMhs() {
       ganti(wadah, h("div", { class: "loading-screen kecil" }, h("span", { class: "spinner" }), h("p", { text: "Memuat portofolio mahasiswa…" })));
-      try { stMhs.data = await rpc("portofolio_mahasiswa", { p_nim: stMhs.nim, p_lensa: stMhs.lensa || null }); } catch (e) { galat(e); ganti(wadah); return; }
+      const r = stMhs.daftar.rows.find((x) => x.nim === stMhs.nim);
+      try { stMhs.data = await rpc("portofolio_mahasiswa", { p_nim: stMhs.nim, p_lensa: stMhs.lensa || (r ? lensaBawaan(stMhs.jen, r.angkatan).id : null) }); } catch (e) { galat(e); ganti(wadah); return; }
       gambarMhs(wadah, muatMhs);
     }
     tampil(pageHead("Portofolio mahasiswa", "Capaian individu mahasiswa", "PI per mata kuliah, CPL (rerata gabungan nilai PI), dan dominasi Body of Knowledge. Termasuk nilai PI skripsi/tesis dari SIPINTAS."),
@@ -1324,21 +1420,24 @@
     gambarEkspor(wadahEkspor);
     if (stMhs.nim) muatMhs();
   }
-  function gambarMhs(wadah, muatUlang) {
-    const d = stMhs.data, k = kur(d.lensa);
+  /** Hitungan portofolio satu mahasiswa dari hasil rpc portofolio_mahasiswa — dipakai halaman, PDF satuan, dan ZIP. */
+  function hitungMhs(d) {
+    const k = kur(d.lensa);
     const rows = d.rows.filter((r) => Object.keys(r.pi || {}).length);   // baris tanpa PI padanan dilaporkan lewat tanpa_padanan
-    if (!rows.length) { ganti(wadah, h("div", { class: "empty" }, h("h2", { text: d.mahasiswa.nama }), h("p", { class: "muted", text: "Belum ada nilai PI untuk mahasiswa ini." }))); return; }
-    const piK = k.pi.map((p) => p.kode);
     // PI: rerata per PI atas baris MK yang terisi
-    const rataPi = {}; piK.forEach((p) => { const v = rows.map((r) => r.pi[p]).filter((x) => x !== undefined && x !== null).map(Number); if (v.length) rataPi[p] = v.reduce((a, b) => a + b, 0) / v.length; });
+    const rataPi = {}; k.pi.forEach(({ kode: p }) => { const v = rows.map((r) => r.pi[p]).filter((x) => x !== undefined && x !== null).map(Number); if (v.length) rataPi[p] = v.reduce((a, b) => a + b, 0) / v.length; });
     // CPL: rerata gabungan seluruh nilai PI milik CPL tsb (rumus rekapMahasiswa.js lama)
     const cplDari = (rs) => { const o = {}; k.cpl.forEach((c) => { const v = []; rs.forEach((r) => k.pi.filter((p) => p.cpl === c.kode).forEach((p) => { if (r.pi[p.kode] !== undefined && r.pi[p.kode] !== null) v.push(Number(r.pi[p.kode])); })); if (v.length) o[c.kode] = v.reduce((a, b) => a + b, 0) / v.length; }); return o; };
-    const rataCpl = cplDari(rows);
     // BoK: Σ (rerata PI di MK × SKS × bobot%)
     const bokMk = new Map(); (d.bok || []).forEach((b) => { if (!bokMk.has(b.mk_id)) bokMk.set(b.mk_id, []); bokMk.get(b.mk_id).push(b); });
     const bok = {};
     rows.forEach((r) => { const v = Object.values(r.pi).map(Number); if (!v.length) return; const base = (v.reduce((a, b) => a + b, 0) / v.length) * (Number(r.sks) || 0);
       (bokMk.get(r.mk_id) || []).forEach((b) => { bok[b.bidang] = bok[b.bidang] || {}; bok[b.bidang][b.sub] = (bok[b.bidang][b.sub] || 0) + base * (Number(b.bobot) / 100); }); });
+    return { k, rows, rataPi, rataCpl: cplDari(rows), cplDari, bok };
+  }
+  function gambarMhs(wadah, muatUlang) {
+    const d = stMhs.data, t = hitungMhs(d), { k, rows, rataPi, rataCpl, cplDari, bok } = t, piK = k.pi.map((p) => p.kode);
+    if (!rows.length) { ganti(wadah, h("div", { class: "empty" }, h("h2", { text: d.mahasiswa.nama }), h("p", { class: "muted", text: "Belum ada nilai PI untuk mahasiswa ini." }))); return; }
     const rad = radar(k.cpl.map((c) => ({ k: c.kode, l: c.kode, judul: `CPL ${c.kode}` })), [{ l: "CPL mahasiswa", c: "#1565c0", nilai: rataCpl }]);
     const bar = grafikNilai(k.pi.map((p) => ({ k: p.kode, l: p.kode })), [{ k: "v", l: "PI", c: "#3f51b5" }], (kk) => (rataPi[kk] ?? null), { tampilAngka: false });
     const tabelNilai = (kodes, ambil, foot) => h("div", { class: "table-wrap tinggi" }, h("table", { class: "data compact sticky1" },
@@ -1352,7 +1451,7 @@
     ganti(wadah,
       h("div", { class: "card mhs-head" }, h("div", null, h("div", { class: "eyebrow", text: `${d.mahasiswa.jenjang || stMhs.jen} · angkatan ${d.mahasiswa.angkatan || "-"}` }), h("h2", { text: d.mahasiswa.nama }), h("div", { class: "mono", text: d.mahasiswa.nim })),
         h("div", { class: "actions" }, fSel("Lensa kurikulum", opsiLensa(stMhs.jen), d.lensa, (v) => { stMhs.lensa = v; muatUlang(); }),
-          h("button", { class: "btn btn-gold", type: "button", on: { click: (e) => sibuk(e.currentTarget, () => pdfMhs(d, k, rows, rataPi, rataCpl, rad, bar, bokBox), "Menyusun…") } }, svg(IK.unduh, 15), "Unduh PDF"))),
+          h("button", { class: "btn btn-gold", type: "button", on: { click: (e) => sibuk(e.currentTarget, () => pdfMhs(d, t), "Menyusun…") } }, svg(IK.unduh, 15), "Unduh PDF"))),
       rows.some((r) => Object.values(r.pi).some(curiga)) ? h("div", { class: "notice warn", text: `${rows.reduce((n, r) => n + Object.values(r.pi).filter(curiga).length, 0)} nilai PI di luar 0–100 (ditandai ⚠) — perlu dihitung ulang/dikoreksi admin.` }) : null,
       d.tanpa_padanan ? h("div", { class: "notice warn", text: `${d.tanpa_padanan} nilai PI tidak punya padanan di ${d.lensa} sehingga tidak ikut dihitung.` }) : null,
       h("div", { class: "stats" }, stat("Mata kuliah", angka(rows.length), "dengan nilai PI"), stat("Rerata CPL", fmt2(Object.values(rataCpl).length ? Object.values(rataCpl).reduce((a, b) => a + b, 0) / Object.values(rataCpl).length : null), `lensa ${d.lensa}`, "#1565c0"),
@@ -1385,57 +1484,133 @@
     const daftar = bidang.map((b) => [b, Object.values(bok[b]).reduce((x, y) => x + y, 0)]).sort((a, b) => b[1] - a[1]);
     ganti(box, h("div", { class: "bok-grid" }, el, h("div", null, h("h4", { text: "Peringkat bidang" }), barList(daftar.map(([b, v]) => ({ l: b, parts: [{ v: Math.round(v), c: warna.get(b) }] }))))));
   }
-  async function pdfMhs(d, k, rows, rataPi, rataCpl, rad, bar, bokBox) {
-    await muatSkrip("js/vendor/jspdf-2.5.1.umd.min.js"); await muatSkrip("js/vendor/jspdf.plugin.autotable-3.5.25.min.js");
-    const doc = new window.jspdf.jsPDF({ unit: "mm", format: "a4" });
-    const W = doc.internal.pageSize.getWidth(), M = 18;
-    doc.setFont("times", "bold"); doc.setFontSize(16); doc.text("PORTOFOLIO MAHASISWA", W / 2, 24, { align: "center" });
-    doc.setFontSize(12); doc.text(d.mahasiswa.nama, W / 2, 34, { align: "center" }); doc.setFont("times", "normal"); doc.text(`NIM ${d.mahasiswa.nim}`, W / 2, 41, { align: "center" });
-    try { const lg = await (await fetch("assets/logo_ugm_transparan.png")).blob(); const url = await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(lg); }); doc.addImage(url, "PNG", (W - 50) / 2, 50, 50, 50); } catch (_) { /* abaikan */ }
-    doc.setFont("times", "bold"); doc.text(`Program Studi ${NAMA_PRODI[d.mahasiswa.jenjang || stMhs.jen]}`, W / 2, 112, { align: "center" }); doc.text("Departemen Teknik Geodesi · Fakultas Teknik · Universitas Gadjah Mada", W / 2, 119, { align: "center" });
-    doc.setFont("times", "normal"); doc.setFontSize(10); doc.text(`Dicetak ${tglIndo(new Date().toISOString())} · lensa kurikulum ${d.lensa} · standar ${stdr()}`, W / 2, 127, { align: "center" });
-    doc.addPage(); doc.setFontSize(12); doc.setFont("times", "bold"); doc.text("A. Capaian CPL", M, 20);
-    const gr = await svgKePng(rad.querySelector("svg"), 900); doc.addImage(gr.dataUrl, "PNG", (W - 110) / 2, 25, 110, 110 * gr.h / gr.w);
-    doc.autoTable({ startY: 140, head: [["CPL", "Deskripsi", "Capaian", "Evaluasi"]], body: k.cpl.map((c) => [c.kode, c.deskripsi || "", fmt2(rataCpl[c.kode]), rataCpl[c.kode] === undefined ? "—" : evaluasi(rataCpl[c.kode])]), styles: { font: "times", fontSize: 9 }, columnStyles: { 1: { cellWidth: 100 } } });
-    doc.addPage(); doc.setFont("times", "bold"); doc.text("B. Capaian PI", M, 20);
-    const gb = await svgKePng(bar.querySelector("svg"), 1400); doc.addImage(gb.dataUrl, "PNG", M, 25, W - 2 * M, (W - 2 * M) * gb.h / gb.w);
-    doc.autoTable({ startY: 30 + (W - 2 * M) * gb.h / gb.w, head: [["Mata kuliah", "Semester", ...Object.keys(rataPi)]], body: rows.map((r) => [r.nama, labelSem(r.semester), ...Object.keys(rataPi).map((p) => (r.pi[p] !== undefined ? fmt2(r.pi[p]) : ""))]).concat([["Rata-rata", "", ...Object.keys(rataPi).map((p) => fmt2(rataPi[p]))]]), styles: { font: "times", fontSize: 7 }, headStyles: { fontSize: 7 } });
-    const bs = bokBox.querySelector("svg.bok");
-    if (bs) { doc.addPage(); doc.setFont("times", "bold"); doc.setFontSize(12); doc.text("C. Body of Knowledge dominan", M, 20); const g = await svgKePng(bs, 1000); doc.addImage(g.dataUrl, "PNG", (W - 150) / 2, 26, 150, 150); }
-    doc.save(`Portofolio_${d.mahasiswa.nim.replace(/\//g, "_")}.pdf`);
+  async function muatPdf() {
+    for (const src of ["js/vendor/jspdf-2.5.1.umd.min.js", "js/vendor/jspdf.plugin.autotable-3.5.25.min.js", "js/vendor/d3-hierarchy-3.1.2.min.js", "js/pdf-mahasiswa.js"]) await muatSkrip(src);
+    return window.SiportoPdf;
   }
+  /** Dokumen PDF (jsPDF) satu mahasiswa, format template_portofolio_mahasiswa.docx — digambar js/pdf-mahasiswa.js. t = hitungMhs(d). */
+  async function susunPdf(d, { k, rataPi, rataCpl, bok }) {
+    const S = await muatPdf(), m = d.mahasiswa;
+    return S.mahasiswa({ nim: m.nim, nama: m.nama, jenjang: m.jenjang || k.jenjang, kurikulum: `${k.nama} (${k.id})`, standar: stdr(), bok,
+      cpl: k.cpl.map((c) => ({ kode: c.kode, deskripsi: c.deskripsi, nilai: n2(rataCpl[c.kode]) })), pi: k.pi.map((p) => ({ kode: p.kode, nilai: n2(rataPi[p.kode]) })) });
+  }
+  async function pdfMhs(d, t) {
+    try { (await susunPdf(d, t)).save(window.SiportoPdf.namaBerkas(d.mahasiswa.nim)); } catch (e) { galat(e); }
+  }
+
+  /* ----------------------------------------------------------- PDF banyak mahasiswa (ZIP) */
+  const jeda = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  /** Coba sampai 3 kali untuk gangguan jaringan sesaat; penolakan dari database (punya kode) tidak diulang. */
+  async function ulangi(fn) {
+    for (let n = 0; ; n++) { try { return await fn(); } catch (e) { if (n === 2 || e.code) throw e; await jeda(n ? 2000 : 600); } }
+  }
+  /** Jendela kemajuan; hanya bisa ditutup dengan Batalkan. Kembali: { batal, maju(), teks(t), tutup() }. */
+  function kemajuan(judul, total) {
+    const dlg = $("#dialog"), bar = h("progress", { max: total, value: 0, "aria-label": judul }), ket = h("p", { class: "muted", text: `0 dari ${angka(total)} mahasiswa` });
+    const btn = h("button", { class: "btn btn-outline", type: "button", text: "Batalkan" });
+    const jaga = (e) => { e.preventDefault(); e.returnValue = ""; };          // tab ditutup saat proses → browser bertanya dulu
+    const st = { batal: false, maju() { bar.value += 1; ket.textContent = `${angka(bar.value)} dari ${angka(total)} mahasiswa`; }, teks(x) { ket.textContent = x; },
+      tutup() { window.removeEventListener("beforeunload", jaga); if (dlg.open) dlg.close(); } };
+    const batalkan = () => { st.batal = true; btn.disabled = true; btn.textContent = "Membatalkan…"; };
+    btn.onclick = batalkan; dlg.oncancel = (e) => { e.preventDefault(); batalkan(); };
+    window.addEventListener("beforeunload", jaga);
+    dlg.replaceChildren(h("div", { class: "dlg-body kemajuan" }, h("h2", { text: judul }), bar, ket, h("p", { class: "muted small", text: "Biarkan halaman ini terbuka sampai ZIP terunduh." })), h("div", { class: "dlg-foot" }, btn));
+    dlg.showModal();
+    return st;
+  }
+  /** Unduh PDF mahasiswa `rs` (baris daftar_mahasiswa) dalam satu ZIP. lensa "" → kurikulum bawaan tiap mahasiswa.
+   *  Kembali: NIM yang gagal (untuk dicoba lagi), atau null bila dibatalkan/tidak jadi. */
+  async function zipMhs(rs, lensa) {
+    const prog = kemajuan("Menyusun PDF portofolio", rs.length), jadi = [], kosong = [], gagal = [];
+    try {
+      await muatPdf(); await muatSkrip("js/vendor/pizzip-3.1.5.min.js");
+      let i = 0;
+      await Promise.all(Array.from({ length: 5 }, async () => {               // 5 permintaan data berjalan bersamaan
+        while (i < rs.length && !prog.batal) {
+          const r = rs[i++];
+          try {
+            const d = await ulangi(() => rpc("portofolio_mahasiswa", { p_nim: r.nim, p_lensa: lensa || lensaBawaan(stMhs.jen, r.angkatan).id })), t = hitungMhs(d);
+            if (t.rows.length) jadi.push({ r, lensa: d.lensa, isi: (await susunPdf(d, t)).output("arraybuffer") }); else kosong.push(r);
+          } catch (e) { gagal.push(r); if (gagal.length >= 10 && !jadi.length) throw e; }   // semuanya gagal → jangan diteruskan
+          prog.maju();
+        }
+      }));
+      if (prog.batal) { toast("Dibatalkan. Tidak ada berkas yang diunduh."); return null; }
+      if (!jadi.length) { prog.tutup(); swal({ icon: "warning", title: "Tidak ada PDF yang dibuat", text: gagal.length ? "Data mahasiswa gagal dimuat. Periksa koneksi internet lalu coba lagi." : "Mahasiswa terpilih belum punya nilai PI pada kurikulum ini." }); return gagal.map((r) => r.nim); }
+      prog.teks("Mengemas ZIP…"); await jeda(30);
+      const angkatan = [...new Set(jadi.map((x) => x.r.angkatan))], kurikulum = [...new Set(jadi.map((x) => x.lensa))];
+      // NIU ganda (NIM salah ketik): nama biasa untuk NIM dengan kelas terbanyak, sisanya ditambah NIM supaya tidak saling menimpa
+      const dipakai = new Map(), ganda = [];
+      jadi.sort((a, b) => b.r.mk - a.r.mk || a.r.nim.localeCompare(b.r.nim)).forEach((x) => {
+        x.nama = window.SiportoPdf.namaBerkas(x.r.nim);
+        if (dipakai.has(x.nama)) { ganda.push(`${dipakai.get(x.nama)} dan ${x.r.nim}`); x.nama = x.nama.replace(/\.pdf$/, `_NIM_${x.r.nim.replace(/\//g, "-")}.pdf`); } else dipakai.set(x.nama, x.r.nim);
+      });
+      const zip = new window.PizZip();
+      jadi.sort((a, b) => a.r.angkatan - b.r.angkatan || a.nama.localeCompare(b.nama)).forEach((x) => zip.file((angkatan.length > 1 ? `Angkatan_${x.r.angkatan}/` : "") + x.nama, x.isi));
+      const blob = zip.generate({ type: "blob", mimeType: "application/zip" });   // tanpa kompresi ulang: isi PDF sudah dikompres
+      const nama = ["Portofolio_Mahasiswa", stMhs.jen, angkatan.length === 1 ? `Angkatan_${angkatan[0]}` : null, kurikulum.length === 1 ? "K" + kur(kurikulum[0]).tahun : null].filter(Boolean).join("_") + ".zip";
+      unduhBlob(blob, nama);
+      prog.tutup();   // sebelum swal(): dialog SweetAlert menempel pada <dialog> yang terbuka dan akan ikut tertutup
+      const berkas = `${nama} (${angka(blob.size / 1048576, 1)} MB)`;
+      const daftar = (judul, xs, ket) => (xs.length ? h("div", null, h("b", { text: judul }), h("ul", null, xs.slice(0, 10).map((x) => h("li", { text: x })), xs.length > 10 ? h("li", { text: `dan ${angka(xs.length - 10)} lainnya` }) : null), h("p", { class: "muted small", text: ket })) : null);
+      const orang = (r) => `${r.nim} · ${r.nama}`;
+      if (!gagal.length && !kosong.length && !ganda.length) toast(`${angka(jadi.length)} PDF diunduh: ${berkas}`, "ok");
+      else swal({ icon: gagal.length ? "warning" : "success", title: `${angka(jadi.length)} PDF diunduh${gagal.length ? `, ${angka(gagal.length)} gagal` : ""}`,
+        html: h("div", { class: "zip-ringkas" }, h("p", { text: berkas }),
+          daftar(`${angka(gagal.length)} gagal dimuat`, gagal.map(orang), "Tetap terpilih di daftar. Klik Unduh PDF (ZIP) lagi untuk mencoba yang gagal saja."),
+          daftar(`${angka(kosong.length)} dilewati (tanpa nilai PI pada kurikulum ini)`, kosong.map(orang), "Tidak ada PDF untuk mahasiswa ini."),
+          daftar("NIU ganda", ganda, "Satu mahasiswa tercatat dengan dua NIM. PDF yang kelasnya lebih sedikit diberi tambahan NIM pada nama berkasnya.")) });
+      return gagal.map((r) => r.nim);
+    } catch (e) { prog.batal = true; galat(e); return null; } finally { prog.tutup(); }
+  }
+  /** Panel unduh banyak mahasiswa: PDF (ZIP) atau CPL (CSV). */
   function gambarEkspor(wadah) {
     const rows = stMhs.daftar.rows;
     const angks = [...new Set(rows.map((r) => r.angkatan))].sort((a, b) => b - a);
-    const box = h("div");
+    const box = h("div"), pilihan = h("div", { class: "pilih-info", role: "status" });
     const saring = () => rows.filter((r) => (!stMhs.angk || String(r.angkatan) === stMhs.angk) && (!stMhs.cari || r.nim.toLowerCase().includes(stMhs.cari) || r.nama.toLowerCase().includes(stMhs.cari)));
-    const jumlah = h("b", { text: String(stMhs.pilih.size) });
-    const gm = () => { const xs = saring(); const pot = potong(xs, stMhs.page);
+    const terpilih = () => rows.filter((r) => stMhs.pilih.has(r.nim));
+    const pilih = (xs, ya) => { xs.forEach((r) => (ya ? stMhs.pilih.add(r.nim) : stMhs.pilih.delete(r.nim))); gm(); };
+    const info = (xs) => ganti(pilihan, h("span", null, h("b", { text: angka(stMhs.pilih.size) }), " mahasiswa terpilih"),
+      h("button", { class: "linkbtn", type: "button", text: `Pilih semua hasil saringan (${angka(xs.length)})`, on: { click: () => pilih(xs, true) } }),
+      stMhs.pilih.size ? h("button", { class: "linkbtn", type: "button", text: "Kosongkan", on: { click: () => { stMhs.pilih.clear(); gm(); } } }) : null);
+    const gm = () => { const xs = saring(); const pot = potong(xs, stMhs.page); info(xs);
       ganti(box, h("div", { class: "table-wrap" }, h("table", { class: "data compact" },
-        h("thead", null, h("tr", null, h("th", null, h("input", { type: "checkbox", "aria-label": "Pilih semua hasil saringan", checked: xs.length && xs.every((r) => stMhs.pilih.has(r.nim)), on: { change: (e) => { xs.forEach((r) => (e.target.checked ? stMhs.pilih.add(r.nim) : stMhs.pilih.delete(r.nim))); jumlah.textContent = stMhs.pilih.size; gm(); } } })),
+        h("thead", null, h("tr", null, h("th", null, h("input", { type: "checkbox", "aria-label": "Pilih semua hasil saringan", checked: xs.length && xs.every((r) => stMhs.pilih.has(r.nim)), on: { change: (e) => pilih(xs, e.target.checked) } })),
           ["NIM", "Nama", "Angkatan", "Kelas MK", ""].map((t) => h("th", { text: t })))),
-        h("tbody", null, pot.map((r) => h("tr", null, h("td", null, h("input", { type: "checkbox", checked: stMhs.pilih.has(r.nim), on: { change: (e) => { e.target.checked ? stMhs.pilih.add(r.nim) : stMhs.pilih.delete(r.nim); jumlah.textContent = stMhs.pilih.size; } } })),
+        h("tbody", null, pot.map((r) => h("tr", null, h("td", null, h("input", { type: "checkbox", "aria-label": `Pilih ${r.nama}`, checked: stMhs.pilih.has(r.nim), on: { change: (e) => { e.target.checked ? stMhs.pilih.add(r.nim) : stMhs.pilih.delete(r.nim); info(xs); } } })),
           h("td", { class: "mono nowrap", text: r.nim }), h("td", { text: r.nama }), h("td", { text: r.angkatan }), h("td", { class: "num", text: r.mk }),
           h("td", null, h("button", { class: "linkbtn", type: "button", text: "Lihat", on: { click: () => { stMhs.nim = r.nim; stMhs.lensa = ""; const tuju = `#/mahasiswa?nim=${encodeURIComponent(r.nim)}`; if (location.hash === tuju) route(); else location.hash = tuju; } } }))))))),
         pager(xs.length, stMhs.page, gm)); };
     gm();
-    stMhs.lensaEkspor = stMhs.lensaEkspor && kur(stMhs.lensaEkspor) && kur(stMhs.lensaEkspor).jenjang === stMhs.jen ? stMhs.lensaEkspor : (kurJenjang(stMhs.jen)[0] || {}).id;
-    ganti(wadah, h("details", { class: "card det" }, h("summary", null, h("b", { text: "Ekspor CPL banyak mahasiswa (CSV)" })),
+    if (stMhs.lensaEkspor && (kur(stMhs.lensaEkspor) || {}).jenjang !== stMhs.jen) stMhs.lensaEkspor = "";
+    const bawaan = [...new Set(angks.map((a) => lensaBawaan(stMhs.jen, a)))];
+    ganti(wadah, h("details", { class: "card det", open: !stMhs.nim }, h("summary", null, h("b", { text: "Unduh banyak mahasiswa (PDF atau CSV)" })),
       h("div", { class: "filters" },
-        h("div", { class: "field grow" }, h("label", { text: "Cari" }), h("input", { class: "input", type: "search", value: stMhs.cari, on: { input: debounce((e) => { stMhs.cari = e.target.value.trim().toLowerCase(); stMhs.page.page = 1; gm(); }, 250) } })),
+        h("div", { class: "field grow" }, h("label", { text: "Cari" }), h("input", { class: "input", type: "search", placeholder: "NIM atau nama", value: stMhs.cari, on: { input: debounce((e) => { stMhs.cari = e.target.value.trim().toLowerCase(); stMhs.page.page = 1; gm(); }, 250) } })),
         fSel("Angkatan", [["", "Semua"], ...angks.map((a) => [String(a), String(a)])], stMhs.angk, (v) => { stMhs.angk = v; stMhs.page.page = 1; gm(); }),
-        fSel("Lensa kurikulum", opsiLensa(stMhs.jen), stMhs.lensaEkspor, (v) => { stMhs.lensaEkspor = v; }),
-        h("div", { class: "field" }, h("label", { text: " " }), h("button", { class: "btn btn-primary", type: "button", on: { click: (e) => sibuk(e.currentTarget, ekspor, "Menghitung…") } }, svg(IK.unduh, 15), "Ekspor terpilih (", jumlah, ")"))),
+        fSel("Lensa kurikulum", [["", bawaan.length === 1 ? `Bawaan · Kurikulum ${bawaan[0].tahun}` : "Bawaan tiap angkatan"], ...opsiLensa(stMhs.jen)], stMhs.lensaEkspor, (v) => { stMhs.lensaEkspor = v; })),
+      h("div", { class: "pilih-bar" }, pilihan, h("div", { class: "actions" },
+        h("button", { class: "btn btn-outline", type: "button", on: { click: (e) => sibuk(e.currentTarget, eksporCsv, "Menghitung…") } }, svg(IK.unduh, 15), "CPL (CSV)"),
+        h("button", { class: "btn btn-gold", type: "button", on: { click: (e) => sibuk(e.currentTarget, eksporZip, "Menyusun…") } }, svg(IK.unduh, 15), "Unduh PDF (ZIP)"))),
       box));
-    async function ekspor() {
-      if (!stMhs.pilih.size) return toast("Pilih mahasiswa terlebih dahulu.", "bad");
+    async function eksporZip() {
+      const rs = terpilih();
+      if (!rs.length) return toast("Pilih mahasiswa terlebih dahulu.", "bad");
+      const gagal = await zipMhs(rs, stMhs.lensaEkspor);
+      if (gagal && gagal.length) { stMhs.pilih = new Set(gagal); gm(); }
+    }
+    async function eksporCsv() {
+      const rs = terpilih();
+      if (!rs.length) return toast("Pilih mahasiswa terlebih dahulu.", "bad");
+      const lensa = stMhs.lensaEkspor ? [stMhs.lensaEkspor] : [...new Set(rs.map((r) => lensaBawaan(stMhs.jen, r.angkatan).id))];
+      if (lensa.length > 1) return toast("Mahasiswa terpilih memakai kurikulum bawaan yang berbeda. Pilih lensa kurikulum dulu.", "bad");
       try {
-        const hasil = await rpc("ekspor_cpl", { p_nims: [...stMhs.pilih], p_lensa: stMhs.lensaEkspor });
-        const k = kur(stMhs.lensaEkspor); const cpl = k.cpl.map((c) => c.kode);
-        const peta = new Map(hasil.map((x) => [x.nim, x]));
+        const hasil = await rpc("ekspor_cpl", { p_nims: rs.map((r) => r.nim), p_lensa: lensa[0] });
+        const cpl = kur(lensa[0]).cpl.map((c) => c.kode), peta = new Map(hasil.map((x) => [x.nim, x]));
         const baris = [["No", "NIM", "Nama", ...cpl.map((c) => "CPL " + c)].map(csvEsc).join(",")];
-        [...stMhs.pilih].sort().forEach((nim, i) => { const x = peta.get(nim) || { nama: (rows.find((r) => r.nim === nim) || {}).nama, cpl: {} }; baris.push([i + 1, nim, x.nama, ...cpl.map((c) => (x.cpl[c] !== undefined ? Number(x.cpl[c]).toFixed(2) : ""))].map(csvEsc).join(",")); });
-        unduhCsv(`CPL_mahasiswa_${stMhs.jen}_${stMhs.lensaEkspor}.csv`, baris);
+        rs.map((r) => r.nim).sort().forEach((nim, i) => { const x = peta.get(nim) || { nama: (rows.find((r) => r.nim === nim) || {}).nama, cpl: {} }; baris.push([i + 1, nim, x.nama, ...cpl.map((c) => (x.cpl[c] !== undefined ? Number(x.cpl[c]).toFixed(2) : ""))].map(csvEsc).join(",")); });
+        unduhCsv(`CPL_mahasiswa_${stMhs.jen}_${lensa[0]}.csv`, baris);
       } catch (e) { galat(e); }
     }
   }

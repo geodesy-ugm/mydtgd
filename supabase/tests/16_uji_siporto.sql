@@ -289,6 +289,132 @@ update siporto.nilai_mahasiswa set nilai = 60 where nim = '21/000002/TK/00002' a
   and portofolio_id = (select p.id from siporto.portofolio p where p.penawaran_id = uji_w('2025-2', 'UJI211101'));
 set role authenticated;
 
+-- ======================================================== 9c. periksa NIM saat unggah nilai (NIM belum dikenal tetapi mirip)
+reset role;
+select ok(private.sp_nama_mirip('Rangga Uji Pratama W', 'RANGGA UJI PRATAMA WIJAYA') and private.sp_nama_mirip('Siti Uji Azzahra', 'SITI UJI AZ ZAHRA')
+  and private.sp_nama_mirip('R. Uji P. Wijaya', 'Rangga Uji Pratama Wijaya') and private.sp_nama_mirip('Muhammad Uji Rizki', 'Muh. Rizki')
+  and private.sp_nama_mirip('Suparno', 'suparno') and private.sp_nama_mirip('Nu''man Uji', 'NUMAN UJI'),
+  'nama dianggap sama: terpotong, beda spasi, disingkat, kata tengah hilang, tanda baca');
+select ok(not private.sp_nama_mirip('Mhs Satu', 'Mhs Dua') and not private.sp_nama_mirip('Budi Abdi Aji Arta', 'Budi Faisal Cahya A.S.')
+  and not private.sp_nama_mirip('Dewi', 'Dewi Uji') and not private.sp_nama_mirip('', '') and not private.sp_nama_mirip(null, 'Mhs Satu') and not private.sp_nama_mirip('-', '-'),
+  'nama berbeda, satu kata, atau kosong tidak dianggap sama');
+insert into siporto.mahasiswa (nim, nama, jenjang) values ('23/111222/TK/33344', 'RANGGA UJI PRATAMA WIJAYA', 'S1'), ('23/111333/TK/33355', 'Rangga Uji Pratama', 'S1');
+insert into siporto.nilai_mahasiswa (portofolio_id, nim, pi, nilai)   -- 33344: satu kelas; 33355 (nama hampir sama): dua kelas
+select p.id, v.nim, 'a1', 80 from siporto.portofolio p
+join (values ('UJI211103', '23/111222/TK/33344'), ('UJI211103', '23/111333/TK/33355'), ('UJI261101', '23/111333/TK/33355')) v(kode, nim) on p.penawaran_id = uji_w('2026-1', v.kode);
+create or replace function public.cek1(p_nim text, p_nama text) returns jsonb language sql as $$
+  select siporto.cek_nim(public.uji_w('2026-1', 'UJI261101'), jsonb_build_array(jsonb_build_object('nim', p_nim, 'nama', p_nama))) $$;
+grant execute on function public.cek1(text, text) to authenticated;
+set role authenticated;
+call sebagai('triasaditya@ugm.ac.id');
+select ok(siporto.cek_nim(uji_w('2026-1', 'UJI261101'), '[{"nim":"21/000001/TK/00001","nama":"Mhs Satu"},{"nim":" 21/000002/tk/00002","nama":"Mhs Dua"},
+  {"nim":"22/999999/TK/99999","nama":"Mahasiswa Satu"}]') = '[]', 'NIM yang sudah punya nilai atau ada di data induk: tidak diperingatkan (huruf kecil & spasi dinormalkan)');
+select ok(cek1('26/700001/TK/70001', 'Orang Baru') = '[]', 'mahasiswa baru yang tidak mirip siapa pun: tidak diperingatkan');
+select ok((select jsonb_array_length(x) = 1 and x -> 0 -> 'mirip' = '[{"mk": 3, "nim": "21/000001/TK/00001", "nama": "Mhs Satu", "induk": false, "nama_sama": true}]'
+         from (select cek1('22/000001/TK/00001', 'Mhs Satu') x) q), 'angkatan salah (NIU sama): NIM tercatat + jumlah kelasnya');
+select ok(cek1('21/000002/TL/00002', 'Mhs Dua') -> 0 -> 'mirip' -> 0 ->> 'nim' = '21/000002/TK/00002', 'kode fakultas salah: terdeteksi lewat NIU');
+select ok(cek1('21/000093/TK/00003', 'Mhs Tiga') -> 0 -> 'mirip' -> 0 ->> 'nim' = '21/000003/TK/00003', 'NIU salah: terdeteksi lewat nomor fakultas');
+select ok(cek1('21/000093/PTK/00003', 'Mhs Lain') = '[]', 'nomor fakultas sama tetapi kode fakultas berbeda: bukan mirip');
+select ok(cek1('23/11122/TK/33999', 'Rangga Uji Pratama W') -> 0 -> 'mirip' @> '[{"nim":"23/111222/TK/33344"}]', 'NIU & nomor fakultas salah: terdeteksi lewat nama (terpotong) seangkatan');
+select ok((select x -> 0 ->> 'nim' = '23/111222/TK/33344' and x -> 1 ->> 'nim' = '23/111333/TK/33355' and jsonb_array_length(x) = 2
+         from (select cek1('23/111229/TK/33344', 'Rangga Uji Pratama Wijaya') -> 0 -> 'mirip' x) q), 'dua orang bernama hampir sama: yang nomor fakultasnya sama ditampilkan lebih dulu');
+select ok(cek1('26/800001/PTK/80001', 'Rangga Uji Pratama Wijaya') = '[]', 'nama sama tetapi angkatan berbeda (mis. S1 lanjut S2): tidak diperingatkan');
+select ok(cek1('22/999989/TK/99999', 'Mahasiswa Satu') -> 0 -> 'mirip' = '[{"mk": 0, "nim": "22/999999/TK/99999", "nama": "Mahasiswa Satu", "induk": true, "nama_sama": true}]',
+  'mirip mahasiswa yang hanya ada di data induk');
+select ok(cek1('21/000014/TK/00004', 'Mhs Empat') = '[]', 'sisa data tanpa nilai (portofolionya sudah dihapus) tidak dijadikan acuan');
+select ok((select jsonb_array_length(x -> 0 -> 'mirip') = 1 and x -> 0 -> 'mirip' -> 0 ->> 'nim' = '21/000001/TK/00001' from (select cek1('21/000001/TK/00002', 'Mhs Satu') x) q),
+  'NIU milik A, nomor fakultas milik B: yang namanya cocok saja yang ditampilkan');
+select ok((select jsonb_array_length(x -> 0 -> 'mirip') = 2 and not (x -> 0 -> 'mirip' -> 0 ->> 'nama_sama')::boolean and x -> 0 -> 'mirip' -> 0 ->> 'nim' = '21/000001/TK/00001'
+         from (select cek1('21/000001/TK/00002', 'Nama Lain Sekali') x) q), 'tidak ada nama yang cocok: semua NIM mirip ditampilkan, NIU sama lebih dulu');
+select ok((select jsonb_array_length(x) = 2 and x -> 0 ->> 'i' = '1' and x -> 0 ->> 'nim' = '22/000001/TK/00001' and x -> 0 ->> 'nama' = 'Mhs Satu' and x -> 1 ->> 'i' = '4'
+         from (select siporto.cek_nim(uji_w('2026-1', 'UJI261101'), '[{"nim":"21/000002/TK/00002","nama":"Mhs Dua"},{"nim":"22/000001/tk/00001 ","nama":"Mhs Satu"},
+           {"nim":"abc","nama":"x"},{"nama":"tanpa nim"},{"nim":"21/000093/TK/00003","nama":null}]') x) q), 'nomor urut baris benar; NIM kosong/salah format dilewati (ditolak saat dihitung)');
+select ok(siporto.cek_nim(uji_w('2026-1', 'UJI261101'), '[]') = '[]' and siporto.cek_nim(uji_w('2026-1', 'UJI261101'), null) = '[]', 'daftar kosong');
+select harus_gagal($$select siporto.cek_nim(uji_w('2026-1','UJI261101'), (select jsonb_agg('{}'::jsonb) from generate_series(1, 1001)))$$, 'Maksimal 1000');
+call sebagai('herisutanta@ugm.ac.id');
+select harus_gagal($$select cek1('22/000001/TK/00001', 'Mhs Satu')$$, 'tidak dapat membuat');
+call sebagai('mhs1@mail.ugm.ac.id');
+select harus_gagal($$select cek1('22/000001/TK/00001', 'Mhs Satu')$$, 'tidak memiliki akses');
+select harus_gagal($$select private.sp_nama_mirip('a', 'b')$$, 'permission denied');
+reset role;
+delete from siporto.nilai_mahasiswa where nim like '23/111%'; delete from siporto.mahasiswa where nim like '23/111%';
+drop function public.cek1(text, text);
+set role authenticated;
+
+-- ======================================================== 9d. NIM sudah dikenal tetapi namanya di file berbeda
+reset role;
+select ok(private.sp_nama_cocok('Rangga Uji Pratma', 'RANGGA UJI PRATAMA') and private.sp_nama_cocok('Shifa Uji Rizki', 'Syifa Uji Rizqi') and private.sp_nama_cocok('Rangga', 'Rangga Uji Pratama')
+  and private.sp_nama_cocok('Pratama, Rangga Uji', 'Rangga Uji Pratama') and private.sp_nama_cocok('R. Uji P.', 'Rangga Uji Pratama'),
+  'NIM sama: salah ketik nama, beda ejaan, satu kata, dibalik, disingkat dianggap orang yang sama');
+select ok(not private.sp_nama_cocok('Mhs Satu', 'Mhs Dua') and not private.sp_nama_cocok('Muhammad Uji Fauzan', 'Muhammad Rizki Akbar')
+  and not private.sp_nama_cocok('', 'Mhs Satu') and not private.sp_nama_cocok(null, null) and not private.sp_nama_cocok('A', 'B'), 'NIM sama: orang yang berbeda tetap terdeteksi');
+insert into siporto.mahasiswa (nim, nama, jenjang) values ('23/111222/TK/33344', 'RANGGA UJI PRATAMA WIJAYA', 'S1'), ('23/111333/TK/33355', 'Rangga Uji Pratama', 'S1'), ('23/111444/PTK/33366', 'Magister Rekaan', 'S2');
+insert into siporto.nilai_mahasiswa (portofolio_id, nim, pi, nilai)
+select p.id, m.nim, 'a1', 80 from siporto.portofolio p join siporto.mahasiswa m on m.nim like '23/111%' where p.penawaran_id = uji_w('2026-1', 'UJI211103');
+create or replace function public.cek2(p_nim text, p_nama text) returns jsonb language sql as $$
+  select siporto.cek_nama(public.uji_w('2026-1', 'UJI261101'), jsonb_build_array(jsonb_build_object('nim', p_nim, 'nama', p_nama))) $$;
+grant execute on function public.cek2(text, text) to authenticated;
+set role authenticated;
+call sebagai('triasaditya@ugm.ac.id');
+select ok(siporto.cek_nama(uji_w('2026-1', 'UJI261101'), '[{"nim":"21/000001/TK/00001","nama":"MHS  SATU"},{"nim":" 21/000002/tk/00002","nama":"Mhs Dua."},{"nim":"22/999999/TK/99999","nama":"Mahasiswa S."},
+  {"nim":"26/700001/TK/70001","nama":"Orang Baru"},{"nim":"21/000003/TK/00003","nama":"-"},{"nim":"21/000003/TK/00003"},{"nim":"abc","nama":"x"},{"nama":"tanpa nim"}]') = '[]',
+  'nama cocok, NIM belum dikenal, atau nama kosong: tidak diperingatkan');
+select ok(cek2('21/000001/TK/00001', 'Mhs Dua') = '[{"i":0,"nim":"21/000001/TK/00001","nama":"Mhs Dua","tercatat":"Mhs Satu","mk":3,"induk":false,
+  "mirip":[{"nim":"21/000002/TK/00002","nama":"Mhs Dua","mk":2,"induk":false}]}]', 'NIM milik orang lain: nama tercatat + NIM pemilik nama itu');
+select ok(cek2('22/999999/TK/99999', 'Orang Lain') = '[{"i":0,"nim":"22/999999/TK/99999","nama":"Orang Lain","tercatat":"Mahasiswa Satu","mk":0,"induk":true,"mirip":[]}]',
+  'NIM yang hanya ada di data induk juga dicek; nama tidak dikenal → tanpa saran NIM');
+select ok((select jsonb_agg(m -> 'nim') = '["23/111333/TK/33355"]' from jsonb_array_elements(cek2('21/000001/TK/00001', 'RANGGA UJI PRATAMA') -> 0 -> 'mirip') m), 'saran NIM: bila ada nama yang persis sama, hanya itu');
+select ok((select jsonb_agg(m -> 'nim' order by m -> 'nim') = '["23/111222/TK/33344", "23/111333/TK/33355"]' from jsonb_array_elements(cek2('21/000001/TK/00001', 'R. Uji Pratama') -> 0 -> 'mirip') m), 'saran NIM: nama disingkat → semua yang mungkin');
+select ok(cek2('23/111333/TK/33355', 'Rangga Uji Pratama Wijaya') -> 0 -> 'mirip' -> 0 ->> 'nim' = '23/111222/TK/33344' and cek2('23/111222/TK/33344', 'Rangga Uji Pratama') -> 0 -> 'mirip' -> 0 ->> 'nim' = '23/111333/TK/33355'
+  and cek2('23/111222/TK/33344', 'Rangga Uji P. Wijaya') = '[]', 'dua orang bernama hampir sama: tetap ditanyakan bila nama di file persis milik yang lain, tidak bila hanya disingkat');
+select ok(cek2('23/111444/PTK/33366', 'Mhs Dua') -> 0 -> 'mirip' = '[]', 'saran NIM hanya dari kode fakultas yang sama (S2 tidak disarankan NIM S1)');
+select ok((select jsonb_agg(x -> 'i') = '[1, 2]' from jsonb_array_elements(siporto.cek_nama(uji_w('2026-1', 'UJI261101'), '[{"nim":"21/000003/TK/00003","nama":"Mhs Tiga"},{"nim":"21/000001/tk/00001","nama":"Mhs Dua"},
+  {"nim":"21/000002/TK/00002","nama":"Mhs Satu"}]')) x), 'dua nama tertukar: keduanya disebut dengan urutan baris yang benar');
+select ok(siporto.cek_nama(uji_w('2026-1', 'UJI261101'), '[]') = '[]' and siporto.cek_nama(uji_w('2026-1', 'UJI261101'), null) = '[]', 'cek nama: daftar kosong');
+select harus_gagal($$select siporto.cek_nama(uji_w('2026-1','UJI261101'), (select jsonb_agg('{}'::jsonb) from generate_series(1, 1001)))$$, 'Maksimal 1000');
+call sebagai('herisutanta@ugm.ac.id');
+select harus_gagal($$select cek2('21/000001/TK/00001', 'Mhs Dua')$$, 'tidak dapat membuat');
+call sebagai('mhs1@mail.ugm.ac.id');
+select harus_gagal($$select cek2('21/000001/TK/00001', 'Mhs Dua')$$, 'tidak memiliki akses');
+reset role;
+delete from siporto.nilai_mahasiswa where nim like '23/111%'; delete from siporto.mahasiswa where nim like '23/111%';
+
+-- menyimpan: nama tercatat tidak ditimpa nama di file, kecuali lebih lengkap atau dosen memilihnya (ganti_nama)
+create or replace function public.simpan_nama(p_nim text, p_nama text, p_ganti_nama jsonb default null) returns text language plpgsql security definer as $$
+begin
+  perform siporto.simpan_porto(public.uji_w('2026-1', 'UJI211103'), 'Z', jsonb_build_object('jumlah_cpmk', 1, 'cpl', '["a"]'::jsonb, 'ganti_nama', p_ganti_nama,
+    'asesmen', '[{"cpmk":1,"tipe":"KUIS","deskripsi":"Kuis","bobot":100,"maks":100,"cpl":"a","pi":"a1"}]'::jsonb,
+    'mahasiswa', jsonb_build_array(jsonb_build_object('nim', p_nim, 'nama', p_nama, 'skor', '{"1":60}'::jsonb))), true);
+  return (select nama from siporto.mahasiswa where nim = p_nim);
+end $$;
+grant execute on function public.simpan_nama(text, text, jsonb) to authenticated;
+set role authenticated;
+call sebagai('herisutanta@ugm.ac.id');
+select ok(simpan_nama('21/000001/TK/00001', 'Nama Keliru') = 'Mhs Satu', 'simpan: nama orang lain di file tidak menimpa nama tercatat');
+select ok(simpan_nama('21/000001/TK/00001', 'Mhs Rekaan Lain Satu') = 'Mhs Satu', 'simpan: nama lebih panjang yang menyisipkan kata lain (bisa jadi orang lain) tidak dipakai');
+select ok(simpan_nama('21/000001/TK/00001', 'Mhs Satu Lengkap') = 'Mhs Satu Lengkap', 'simpan: nama yang lebih lengkap melengkapi nama tercatat');
+select ok(simpan_nama('21/000001/TK/00001', 'Mhs Satu') = 'Mhs Satu Lengkap', 'simpan: nama yang disingkat tidak memendekkan nama tercatat');
+select ok(simpan_nama('21/000001/TK/00001', 'Mhs Satu', '["21/000002/TK/00002"]') = 'Mhs Satu Lengkap' and simpan_nama('21/000001/TK/00001', 'Mhs Satu', '"21/000001/TK/00001"') = 'Mhs Satu Lengkap',
+  'simpan: ganti_nama untuk NIM lain atau berformat salah tidak berpengaruh');
+select ok(simpan_nama('21/000001/TK/00001', 'Mhs Satu', '["21/000001/TK/00001"]') = 'Mhs Satu', 'simpan: dosen memilih memperbarui nama tercatat');
+select ok(simpan_nama('26/700009/TK/70009', 'Orang Keliru') = 'Orang Keliru' and simpan_nama('26/700009/TK/70009', 'Nama Benar') = 'Nama Benar',
+  'simpan: mahasiswa yang nilainya hanya di kelas ini mengikuti nama pada unggahan terakhir');
+reset role;
+select ok(private.sp_nama_lebih_lengkap('Rangga Uji Pratama', 'R. Uji P.') and private.sp_nama_lebih_lengkap('Rangga Uji Pratama', 'RANGGA UJI') and private.sp_nama_lebih_lengkap('Rangga', '-')
+  and not private.sp_nama_lebih_lengkap('RANGGA UJI', 'Rangga Uji') and not private.sp_nama_lebih_lengkap('R. Uji Pratama', 'Rangga Uji P.') and not private.sp_nama_lebih_lengkap('-', 'Rangga'), 'nama lebih lengkap: terusan atau kepanjangan singkatan, bukan sekadar beda huruf besar');
+delete from siporto.portofolio where penawaran_id = uji_w('2026-1', 'UJI211103') and kelas = 'Z'; delete from siporto.mahasiswa where nim = '26/700009/TK/70009';
+drop function public.simpan_nama(text, text, jsonb); drop function public.cek2(text, text);
+-- perbaikan akses 19 Des tetap ada: portofolio impor (pembuat kosong) pada MK tanpa pengampu tidak bisa ditimpa dosen lain
+insert into siporto.penawaran (semester, mk_id) values ('2025-2', uji_mk('UJI211103'));
+insert into siporto.portofolio (penawaran_id, kelas, sumber) values (uji_w('2025-2', 'UJI211103'), 'A', 'impor');
+set role authenticated;
+call sebagai('dosenlain@ugm.ac.id');
+select harus_gagal($$select siporto.simpan_porto(uji_w('2025-2', 'UJI211103'), 'A', '{"jumlah_cpmk":1,"cpl":["a"],"asesmen":[{"cpmk":1,"tipe":"KUIS","deskripsi":"Kuis","bobot":100,"maks":100,"cpl":"a","pi":"a1"}],
+  "mahasiswa":[{"nim":"21/000001/TK/00001","nama":"Mhs Satu","skor":{"1":50}}]}'::jsonb, true)$$, 'Hanya pembuat');
+reset role;
+delete from siporto.portofolio where penawaran_id = uji_w('2025-2', 'UJI211103'); delete from siporto.penawaran where id = uji_w('2025-2', 'UJI211103');
+set role authenticated;
+
 -- ======================================================== 10. hapus MK, kurikulum & padanan
 call sebagai('cecep.pratama@ugm.ac.id');
 select ok(siporto.hapus_mk(uji_mk('UJI211101')) = 'nonaktif', 'MK yang sudah dipakai hanya dinonaktifkan');

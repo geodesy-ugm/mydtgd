@@ -364,9 +364,16 @@ Desain & keputusan: Project doc `claude/siporto-supabase.md`. Panduan sinkron MK
 - `migrations/20261123000800_siporto_semester.sql` (setelah 0700) — tabel `siporto.semester` (tambah/ubah/hapus oleh admin, tanggal
   mulai–selesai; penawaran wajib menunjuk semester, dibuat otomatis bila belum), daftar & detail Portofolio MK untuk dosen hanya
   MK yang diampu/dibuatnya.
+- `migrations/20261230000100_siporto_cek_nim.sql` (setelah 0800) — RPC `siporto.cek_nim(penawaran, [{nim, nama}])`: NIM isian nilai
+  yang belum dikenal tetapi mirip mahasiswa tercatat (NIU sama, kode + nomor fakultas sama, atau angkatan + nama sama). Hanya membaca;
+  dipakai Buat Portofolio (`siporto/js/siporto.js`). Jalankan **sebelum** mengunggah `siporto.js` yang baru.
+- `migrations/20261230000200_siporto_cek_nama.sql` (setelah 20261230000100) — RPC `siporto.cek_nama` (NIM dikenal tetapi namanya di file
+  berbeda) + `simpan_porto` tidak lagi menimpa nama tercatat (parameter baru `p.ganti_nama`). `simpan_porto` ditambal pada satu baris dari
+  versi yang terpasang, jadi perbaikan akses 19 Des tetap ada. Bila 20261123000600 atau 20261219000100 dijalankan ulang, jalankan lagi berkas ini.
 - Kurikulum 2026 S1: impor dari UI (Kelola → Mata kuliah → Impor batch) memakai `siporto/assets/template/mk_kurikulum2026_S1.csv`.
-- Uji (tanpa data pribadi): `tests/db_siporto.sh` lalu `tests/16_uji_siporto.sql` (111 pemeriksaan: akses, katalog, impor, rumus,
-  dua pengampu, IUP, lensa kurikulum, time series, mahasiswa, ekspor); UI: `tests/uji_ui_siporto.sh` (60 pemeriksaan).
+- Uji (tanpa data pribadi): `tests/db_siporto.sh` lalu `tests/16_uji_siporto.sql` (155 pemeriksaan: akses, katalog, impor, rumus,
+  dua pengampu, IUP, lensa kurikulum, time series, mahasiswa, ekspor, NIM mirip & nama berbeda); UI: `tests/uji_ui_siporto.sh` (156 pemeriksaan;
+  bagian PDF & ZIP portofolio mahasiswa memakai `tests/data_siporto/mahasiswa_pdf_uji.sql` dan butuh poppler-utils).
 
 ### Lapor Geodesi × SIPORTO (23 Nov 2026)
 
