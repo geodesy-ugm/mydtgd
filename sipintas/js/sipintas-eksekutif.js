@@ -5,12 +5,14 @@
      Autentifikasi (aplikasi "eksekutif", disinkronkan GAS) + superadmin.
      Keamanan sesungguhnya di RPC sipintas.eks_data() (SECURITY DEFINER,
      memeriksa private.is_eksekutif(); tidak memuat nilai).
-   * Dua tampilan:
+   * Tampilan (tab):
      1. Progres Tugas Akhir — status saat ini (batang/donat), kegiatan per bulan,
         posisi mahasiswa di akhir bulan, perbandingan dua bulan. Unduh PNG/CSV.
      2. Beban Dosen — per semester: bimbingan skripsi/tesis/disertasi (aktif,
         sudah seminar proposal, sudah seminar akhir, lulus; per angkatan),
         KP, PRGG, KK, dan beban menguji. Rincian per dosen + tren semester.
+     3. Khusus superadmin, modul terpisah yang memakai alat bantu grafik dari file ini:
+        Pembagian Beban Mengajar (sipintas-beban-mengajar.js) dan Statistik Skripsi (sipintas-statistik-skripsi.js).
    * Grafik = SVG buatan sendiri (tanpa pustaka): warna kategori tetap
      (palet tervalidasi CVD), teks memakai warna tinta, tooltip per kategori,
      tabel data untuk setiap grafik. DOM dibangun dengan textContent.
@@ -119,9 +121,9 @@
       const n = Math.max(4, Math.floor((lebar - 4) / (ukuran * 0.56)) - 1);
       return t.slice(0, n) + "…";
     }
-    function skala(maks) {
+    function skala(maks, tik = 4) {
       if (!(maks > 0)) return { maks: 4, langkah: 1 };
-      const kasar = maks / 4, p = Math.pow(10, Math.floor(Math.log10(kasar)));
+      const kasar = maks / tik, p = Math.pow(10, Math.floor(Math.log10(kasar)));
       const langkah = Math.max(1, [1, 2, 5, 10].find((m) => m * p >= kasar) * p);
       return { maks: Math.ceil(maks / langkah) * langkah, langkah };
     }
@@ -153,7 +155,7 @@
       svg.addEventListener("focusout", () => { tip.hidden = true; });
     }
 
-    /** Kolom vertikal per kategori (bulan): mode "grup" atau "tumpuk". */
+    /** Kolom vertikal per kategori (bulan): mode "grup" atau "tumpuk". Seri dengan utama: true diberi angka (mode grup). */
     function grafikKolom({ kategori, labelKat, seri, mode = "grup", lebar, tinggi = 300, judulTip, total = true, aria }) {
       const n = kategori.length;
       const x0 = 40, x1 = lebar - 10, y0 = 18, y1 = tinggi - 40;
@@ -176,7 +178,11 @@
         if (mode === "grup") {
           const m = seri.length, bw = Math.max(2, Math.min(26, (band * 0.78 - (m - 1) * 2) / m));
           const mulai = bx + (band - (m * bw + (m - 1) * 2)) / 2;
-          seri.forEach((sr, j) => { const v = sr.nilai[i] || 0; g.append(batang(mulai + j * (bw + 2), yv(v), bw, y1 - yv(v), sr.warna)); });
+          seri.forEach((sr, j) => {
+            const v = sr.nilai[i] || 0, x = mulai + j * (bw + 2);
+            g.append(batang(x, yv(v), bw, y1 - yv(v), sr.warna));
+            if (sr.utama && v && bw >= 12) g.append(teks(x + bw / 2, yv(v) - 5, angka(v), { anchor: "middle", fill: TINTA.kuat, size: 11, weight: 700 }));   // seri yang disorot: angka di ujung batang
+          });
         } else {
           const bw = Math.max(3, Math.min(42, band * 0.62)), bx2 = bx + (band - bw) / 2;
           let alas = y1; const tot = seri.reduce((a, sr) => a + (sr.nilai[i] || 0), 0);
@@ -253,20 +259,20 @@
       return svg;
     }
 
-    /** Batang horizontal bertumpuk per dosen. */
-    function grafikTumpukH({ baris, seri, lebar, onKlik, aria }) {
+    /** Batang horizontal bertumpuk per dosen. fmt/satuan = format & satuan angka; garis = { nilai, label } garis acuan (mis. beban normal). */
+    function grafikTumpukH({ baris, seri, lebar, onKlik, aria, fmt = angka, satuan = "mahasiswa", garis = null, tik = 4 }) {
       const tb = 24, labelW = lebarLabel(baris.map((b) => b.label), 11.5, lebar * 0.42, 220), x0 = labelW + 8, x1 = lebar - 40, atas = 22;
-      const tinggi = atas + baris.length * tb + 8;
-      const sk = skala(Math.max(0, ...baris.map((b) => b.total)));
-      const xv = (v) => (v / sk.maks) * (x1 - x0);
+      const tinggi = atas + baris.length * tb + (garis ? 24 : 8);
+      const sk = skala(Math.max(garis ? garis.nilai : 0, ...baris.map((b) => b.total)), tik);
+      const angkaTotal = [], xv = (v) => (v / sk.maks) * (x1 - x0);
       const svg = s("svg", { viewBox: `0 0 ${lebar} ${tinggi}`, width: "100%", role: "img", "aria-label": aria, class: "eks-svg" });
       for (let v = 0; v <= sk.maks; v += sk.langkah) {
-        svg.append(s("line", { x1: x0 + xv(v), x2: x0 + xv(v), y1: atas - 4, y2: tinggi - 6, stroke: v === 0 ? TINTA.sumbu : TINTA.grid }));
+        svg.append(s("line", { x1: x0 + xv(v), x2: x0 + xv(v), y1: atas - 4, y2: atas + baris.length * tb + 2, stroke: v === 0 ? TINTA.sumbu : TINTA.grid }));
         svg.append(teks(x0 + xv(v), atas - 9, angka(v), { anchor: "middle" }));
       }
       baris.forEach((b, i) => {
         const y = atas + i * tb;
-        const g = s("g", { "data-tip": "", tabindex: 0, class: "eks-hit" + (onKlik ? " eks-klik" : ""), role: onKlik ? "button" : null, "aria-label": `${b.label}: ${b.total}` });
+        const g = s("g", { "data-tip": "", tabindex: 0, class: "eks-hit" + (onKlik ? " eks-klik" : ""), role: onKlik ? "button" : null, "aria-label": `${b.label}: ${fmt(b.total)}` });
         g.append(s("rect", { x: 0, y, width: lebar, height: tb, fill: "transparent", class: "eks-band" }));
         g.append(teks(labelW, y + tb / 2, potongLabel(b.label, labelW, 11.5), { anchor: "end", fill: TINTA.sedang, size: 11.5, base: "middle" }));
         let x = x0;
@@ -277,12 +283,20 @@
           g.append(j === terakhir ? batang(x, y + 4, w, tb - 8, seri[j].warna, "kanan") : s("rect", { x, y: y + 4, width: Math.max(0, w - gap), height: tb - 8, fill: seri[j].warna }));
           x += w;
         });
-        g.append(teks(x + 5, y + tb / 2, angka(b.total), { fill: TINTA.kuat, size: 11.5, weight: 700, base: "middle" }));
-        g.__tip = { judul: b.judul || b.label, baris: seri.map((sr, j) => [angka(b.nilai[j]), sr.nama, sr.warna]).filter((r, j) => b.nilai[j] > 0),
-          catatan: `Total ${angka(b.total)} mahasiswa${onKlik ? " · klik untuk rincian" : ""}` };
+        const total = teks(x + 5, y + tb / 2, fmt(b.total), { fill: TINTA.kuat, size: 11.5, weight: 700, base: "middle" });
+        if (garis) { Object.entries({ "paint-order": "stroke", stroke: "#fff", "stroke-width": 4, "pointer-events": "none" }).forEach(([k, v]) => total.setAttribute(k, v)); angkaTotal.push(total); }
+        else g.append(total);
+        g.__tip = { judul: b.judul || b.label, baris: seri.map((sr, j) => [fmt(b.nilai[j]), sr.nama, sr.warna]).filter((r, j) => b.nilai[j] > 0),
+          catatan: `Total ${fmt(b.total)} ${satuan}${garis ? ` · ${garis.label}` : ""}${onKlik ? " · klik untuk rincian" : ""}` };
         if (onKlik) { g.addEventListener("click", () => onKlik(b)); g.addEventListener("keydown", (e) => { if (e.key === "Enter") onKlik(b); }); }
         svg.append(g);
       });
+      if (garis) {
+        const gx = x0 + xv(garis.nilai), dasar = atas + baris.length * tb + 2;
+        svg.append(s("line", { x1: gx, x2: gx, y1: atas - 4, y2: dasar, stroke: TINTA.lemah, "stroke-width": 1.5, "stroke-dasharray": "6 4", "pointer-events": "none" }));
+        svg.append(...angkaTotal);                       // angka di atas garis, tidak tertimpa
+        svg.append(teks(gx, dasar + 14, garis.label, { anchor: "middle", fill: TINTA.sedang, size: 11, weight: 600 }));
+      }
       pasangTip(svg);
       return svg;
     }
@@ -339,11 +353,11 @@
     const namaBerkas = (x) => x.replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, " ").trim();
 
     /** Kartu grafik: judul, aksi (unduh PNG, tabel), isi grafik, legenda, tabel data (dapat ditampilkan). */
-    function kartuGrafik({ id, judul, sub, kontrol, gambar, legend, tabel, png, csv, catatan }) {
-      const tabelTampil = !!st.tabel[id];
+    function kartuGrafik({ id, judul, sub, kontrol, gambar, legend, tabel, tabelAwal = false, png, csv, catatan }) {
+      const tabelTampil = st.tabel[id] ?? tabelAwal;
       const boxTabel = h("div", { class: "table-wrap eks-tabel", hidden: !tabelTampil }, tabel ? tabel() : null);
       const btnTabel = tabel ? h("button", { class: "btn btn-ghost btn-sm", type: "button", "aria-pressed": String(tabelTampil), text: tabelTampil ? "Sembunyikan tabel" : "Lihat tabel",
-        on: { click: () => { st.tabel[id] = !st.tabel[id]; simpanSt(); boxTabel.hidden = !st.tabel[id]; btnTabel.textContent = st.tabel[id] ? "Sembunyikan tabel" : "Lihat tabel"; btnTabel.setAttribute("aria-pressed", String(!!st.tabel[id])); } } }) : null;
+        on: { click: () => { st.tabel[id] = !(st.tabel[id] ?? tabelAwal); simpanSt(); boxTabel.hidden = !st.tabel[id]; btnTabel.textContent = st.tabel[id] ? "Sembunyikan tabel" : "Lihat tabel"; btnTabel.setAttribute("aria-pressed", String(!!st.tabel[id])); } } }) : null;
       const svg = gambar && gambar.querySelector ? (gambar.tagName === "svg" ? gambar : gambar.querySelector("svg")) : null;
       return h("section", { class: "card eks-card", "aria-label": judul },
         h("div", { class: "eks-card-head" },
@@ -372,6 +386,11 @@
     const lebarIsi = () => Math.max(300, Math.min(1180, (wadah && wadah.clientWidth ? wadah.clientWidth : 900) - 44));
 
     /* ============================================================ RENDER */
+    // Tab khusus superadmin: modul terpisah { tampil, info, muatUlang }. Server memeriksa lagi (private.bm_cek, private.ss_cek);
+    // tidak tampil dalam pratinjau dosen biasa.
+    const alat = { kartuGrafik, grafikKolom, grafikTumpukH, segmen, pilih, lebarIsi, namaBerkas, unduhCsv, s, teks, skala, pasangTip, SERI, TINTA, BULAN, BULAN_PANJANG };
+    const modul = (buat) => (buat && flags().me.superadmin ? buat({ ...api, eks: alat }) : null);
+    const KHUSUS = [["mengajar", "Pembagian Beban Mengajar", modul(window.SipintasBebanMengajar)], ["statistik", "Statistik Skripsi", modul(window.SipintasStatistikSkripsi)]].filter((x) => x[2]);
     async function render(el, paksa) {
       wadah = el;
       wadah.replaceChildren(h("div", { class: "loading-screen" }, h("span", { class: "spinner", "aria-hidden": "true" }), h("p", { text: "Memuat dashboard…" })));
@@ -397,18 +416,20 @@
 
     function gambarUlang() {
       tip = h("div", { class: "eks-tip", role: "tooltip", hidden: true });
+      const khusus = flags().modeDosen ? [] : KHUSUS, M = (khusus.find((x) => x[0] === st.tab) || [])[2];
+      if (!M && !["progres", "dosen"].includes(st.tab)) st.tab = "progres";
       const tabs = h("div", { class: "tabs", role: "tablist" },
-        [["progres", "Progres Tugas Akhir"], ["dosen", "Beban Dosen"]].map(([k, t]) =>
+        [["progres", "Progres Tugas Akhir"], ["dosen", "Beban Dosen"], ...khusus].map(([k, t]) =>
           h("button", { type: "button", role: "tab", class: st.tab === k ? "active" : "", "aria-selected": String(st.tab === k), text: t,
             on: { click: () => { st.tab = k; simpanSt(); gambarUlang(); } } })));
-      const muatUlang = h("button", { class: "btn btn-ghost btn-sm", type: "button", text: "↻ Muat ulang data", on: { click: () => render(wadah, true) } });
+      const muatUlang = h("button", { class: "btn btn-ghost btn-sm", type: "button", text: "↻ Muat ulang data", on: { click: () => (M ? M.muatUlang() : render(wadah, true)) } });
       const info = h("div", { class: "eks-info" },
-        h("span", { class: "muted small", text: `Data per ${tgl(D.hariIni)} pukul ${new Date(D.dibuat).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })} WIB · tanpa nilai mahasiswa · hanya untuk pejabat yang diberi akses.` }),
+        h("span", { class: "muted small", text: M ? M.info() : `Data per ${tgl(D.hariIni)} pukul ${new Date(D.dibuat).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })} WIB · tanpa nilai mahasiswa · hanya untuk pejabat yang diberi akses.` }),
         muatUlang);
       let isi;
-      try { isi = st.tab === "dosen" ? tampilDosen() : tampilProgres(); }
+      try { isi = M ? M.tampil() : st.tab === "dosen" ? tampilDosen() : tampilProgres(); }
       catch (e) { console.error(e); isi = h("div", { class: "notice bad", text: "Gagal menyusun dashboard: " + pesanError(e) }); }
-      wadah.replaceChildren(...[info, tabs, isi, flags().me.superadmin ? panelAkses() : null, tip].filter(Boolean));
+      wadah.replaceChildren(...[info, tabs, isi, flags().me.superadmin && !M ? panelAkses() : null, tip].filter(Boolean));
     }
 
     /* ------------------------------------------------------------ PROGRES TA */

@@ -535,9 +535,14 @@ Menggantikan spreadsheet *Progres Harian KK*. `migrations/20261228000100_kk_moni
 `20261227000100_kk_peta_dosen.sql`; aman dijalankan ulang):
 - Tabel: `kk_jadwal` (tanggal shift 1–3), `kk_presensi` (per mahasiswa per tanggal: H/T/S/I/A), `kk_kerangka` (Shift 1), `kk_detil`
   (Shift 2), `kk_plot` dan `kk_uji_peta` (Shift 3). Progres dicatat per tanggal dengan angka **kumulatif**; catatan terbaru = keadaan sekarang.
-- Kolom terhitung di database: % KKH/KKV = rerata % titik poligon dan % titik cabang (tanpa cabang = % poligon saja); sudut |fs| < toleransi;
-  linier fl > 10.000; Δh rerata = (pergi − pulang)/2 (formulir memperingatkan bila tandanya sama); KKV |Δh rerata| < 12 mm √D; % plotting = titik terplot / titik detil terbaru.
-  Pratinjau di formulir memakai rumus yang sama (`persenUkur`, `dhRerata`): ubah keduanya bersamaan.
+- Kolom terhitung di database: sudut |fs| < toleransi; linier fl > 10.000; Δh rerata = (pergi − pulang)/2 (formulir memperingatkan bila tandanya sama);
+  Δh |rerata| < 12 mm √D; % plotting = titik terplot / titik detil terbaru; persen KKH dan KKV (butir berikut).
+- **Persen KKH dan KKV memuat hitungannya** (30 Des 2026, `migrations/20261230000500_kk_persen_hitungan.sql`; jalankan setelah `20261228003000_kk_polut_satu_penilai.sql`,
+  aman dijalankan ulang; tidak bergantung pada migrasi SIPORTO, beban mengajar, dan statistik skripsi bertanggal sama). `private.kk_persen_kerangka` = 50% titik terukur
+  (rerata % titik poligon dan % titik cabang; tanpa cabang = % poligon saja) + 50% dibagi rata ke hitungan yang **memenuhi** toleransi: KKH sudut 25% dan linier 25%, KKV Δh 50%.
+  Yang belum diisi, belum lengkap (mis. fs tanpa toleransi), atau tidak memenuhi bernilai 0, jadi 100% hanya bila semua titik terukur dan semua hitungannya memenuhi. Shift 1 = rerata KKH dan KKV.
+  Catatan lama ikut dihitung ulang; isian dan auditnya tidak berubah. Mengubah bobot = mengubah fungsi itu lalu membuat ulang kedua kolomnya (drop + add seperti di migrasi).
+- Pratinjau di formulir memakai rumus yang sama (`persenUkur`, `persenKerangka`, `dhRerata`): ubah keduanya bersamaan.
 - **Siapa boleh mengisi** (dijaga server, `private.kk_cek_isi`): dosen pembimbing (= penilai) kelompok itu di shift yang bertugas pada
   tanggal catatan. Pekerjaan shift sebelumnya boleh dilanjutkan (detil di hari Shift 3 → dosen Shift 3), pekerjaan shift sesudahnya tidak.
   Presensi: dosen mana pun yang bertugas di shift tanggal itu, untuk semua kelompok. Admin KK/superadmin: semua kelompok dan tanggal dalam jadwal.
@@ -553,8 +558,8 @@ Menggantikan spreadsheet *Progres Harian KK*. `migrations/20261228000100_kk_moni
 UI: `sipintas/js/sipintas-kk-monitoring.js` (baru; dimuat sebelum `sipintas-kk.js`): `#/kk/monitoring`, `#/kk/monitoring/presensi`,
 `#/kk/monitoring/<kelompok_id>`; tombol **Atur jadwal shift** di Admin → Kelompok & progres dan di halaman Monitoring. Di ponsel (≤ 760 px)
 submenu semua modul SIPINTAS kini turun baris, tidak digeser ke samping.
-Uji: `tests/04d_uji_kk_monitoring.sql` (141 pemeriksaan, termasuk hari pergantian dan pencocokan 28 kelompok KK 2025 tanpa data pribadi; ikut `tests/uji_kk_db.sh` = 284),
-`tests/uji_ui_kk_monitoring.py` (128) dan `tests/uji_ui_kk.py` (103), masing-masing setelah `db_semua.sh`; regresi UI PRGG (98), PRGG rekap dosen (41), KP (102).
+Uji: `tests/04d_uji_kk_monitoring.sql` (154 pemeriksaan, termasuk hari pergantian, persen KKH/KKV, dan pencocokan 28 kelompok KK 2025 tanpa data pribadi; ikut `tests/uji_kk_db.sh` = 428),
+`tests/uji_ui_kk_monitoring.py` (135) dan `tests/uji_ui_kk.py` (104), masing-masing setelah `db_semua.sh`; regresi UI PRGG (98), PRGG rekap dosen (41), KP (102).
 
 ## SIPINTAS KK — Tim polut di Shift 1 (28 Des 2026)
 
@@ -599,3 +604,50 @@ UI: satu baris **Tim Polut** di atas Kel 1 di Kelompok & progres (kemajuan; dikl
 Formulirnya `#/kk/polut/<periode_id>?komp=shift1|studio&kel=<no>`. Kartu dan formulir Studio kelompok menandai polut dan menyebut penilai keduanya bila ditentukan; Rekap menampilkan rata-ratanya, dan rinciannya kedua nilai asalnya.
 Uji: `tests/04e_uji_kk_polut.sql` (130 pemeriksaan; ikut `tests/uji_kk_db.sh` = 415, yang membangun DB dengan `db_semua.sh`), `tests/uji_ui_kk_polut.py` (100);
 `tests/uji_ui_kk.py` (104) dan `tests/uji_ui_kk_monitoring.py` (128) tetap lulus, juga dengan berkas tampilan lama di atas database baru (selang antara migrasi dan unggah berkas).
+
+## SIPINTAS — Pembagian Beban Mengajar (30 Des 2026)
+
+Tab ketiga Dashboard Eksekutif, **khusus superadmin**, pengganti `Pembagian Beban Mengajar.xlsx`. `migrations/20261230000300_beban_mengajar.sql`
+(jalankan setelah `20261230000200_siporto_cek_nama.sql`; aman dijalankan ulang; tidak mengubah Exposed schemas):
+- `sipintas.bm_semester` (kode seperti SIPORTO `2026-2`, `sks_normal` 4, `dikunci`, catatan), `bm_kelas` (satu **kolom** matriks = satu kelas MK per semester dan lembar:
+  program S1/IUP/S2/MBR/S3 + semester kurikulum, `jumlah_kelas`, `sks_khusus`/`sifat_khusus`, dosen `luar` + asalnya), `bm_isi` (satu **sel**: `isian` seperti diketik `1`, `0.5`, `4/14`; `nilai` dihitung).
+  Mata kuliah merujuk `siporto.mata_kuliah`; nama, kode, SKS, sifat tidak disalin. `sks_khusus` hanya terisi bila berbeda dengan SIPORTO dan ditandai `*` di layar.
+- Rumus: jumlah pengampu = jumlah isian kolom, termasuk dosen luar; beban = jumlah kelas × isian × SKS ÷ jumlah pengampu. Dihitung di browser dari data mentah, tidak disimpan.
+- RPC `sipintas.bm_*` (`bm_data`, `bm_katalog`, `bm_simpan_isi`, `bm_buat_semester`, `bm_atur_semester`, `bm_hapus_semester`, `bm_tambah_kelas`, `bm_ubah_kelas`, `bm_hapus_kelas`, `bm_urutkan`).
+  Semuanya lewat satu pintu `private.bm_cek()` = superadmin. **Membuka akses untuk Kaprodi/Sekprodi**: ubah fungsi itu dan syarat `modul()`/`KHUSUS` di `sipintas-eksekutif.js`.
+  Galat: 42501 akses, 55000 semester dikunci, 22023 isian salah, 23505 ganda, P0002 tidak ada. Setiap perubahan tercatat di `core.audit_log`.
+- Objek lama yang ikut berubah: `siporto.hapus_mk` (MK yang dipakai matriks dinonaktifkan, tidak dihapus) dan view `sipintas.v_dosen` (purna tugas tanpa email tidak muncul di pilihan
+  pembimbing/penguji). Bila `20261123000600` atau `20261119000600` dijalankan ulang, jalankan lagi migrasi ini.
+
+UI: `sipintas/js/sipintas-beban-mengajar.js` (Matriks, Rekap per dosen, Setahun), `sipintas/js/beban-mengajar-xlsx.js` (Unduh Excel dengan rumus hidup; dimuat saat diklik), `sipintas/css/sipintas-beban-mengajar.css`.
+`grafikTumpukH` di `sipintas-eksekutif.js` mendapat opsi `fmt`, `satuan`, `garis`, `tik`; bawaannya tetap, grafik lama tidak berubah.
+Baris matriks: dosen Aktif selalu tampil; Tugas Belajar dan Pensiun (purna tugas) hanya bila punya isian, dan semuanya muncul saat mengubah.
+
+Impor dari Excel: `python3 supabase/tools/bangun_impor_beban_mengajar.py "<berkas.xlsx>" 2026-2` → `_impor_lokal/27_impor_beban_mengajar_2026-2.sql` + laporan (data dosen, tidak di-commit).
+Padanan nama MK Excel ke SIPORTO dan nama dosen ke kode ada di awal skrip; dosen/MK yang tidak dikenal menghentikan skrip. SQL-nya menolak bila semester sudah berisi atau ada MK yang belum ada di SIPORTO
+(tidak ada yang tersimpan), menambah purna tugas ke Pengguna & Akses berstatus Pensiun tanpa login, dan diakhiri tabel pembanding: semua dosen harus "cocok".
+
+Uji: `tests/db_beban_mengajar.sh` (data rekaan + `tests/32_uji_beban_mengajar.sql`, 149 pemeriksaan), `tests/uji_ui_beban_mengajar.sh` (59, setelah `db_semua.sh`; angka di layar dan Excel
+dibandingkan dengan hitungan pecahan eksak dari database). Regresi: `16_uji_siporto.sql` 155, `uji_ui_eksekutif.py` sama hasilnya dengan kode sebelumnya.
+
+## SIPINTAS — Statistik Skripsi (30 Des 2026)
+
+Tab keempat Dashboard Eksekutif, **khusus superadmin**, pengganti tabel rekap `Statistik Ujian Skripsi Per Tahun.xlsx` (lembar Tahun 2026, baris 99–160).
+`migrations/20261230000400_statistik_skripsi.sql` (jalankan setelah `20261230000300_beban_mengajar.sql`; aman dijalankan ulang; tidak mengubah Exposed schemas dan tidak mengubah tabel lama):
+- Satu baris = satu mahasiswa. **SIPINTAS sumber utama**: skripsi (bukan batal) yang seminar akhirnya bertanggal dan tidak dibatalkan, percobaan terakhir. Nama, angkatan, dosen, tanggal, judul dibaca langsung, tidak disalin.
+  Pembimbing = Ketua Sidang ujian akhir (cadangan: pembimbing 1).
+- `sipintas.ss_arsip` = daftar dari Excel untuk tahun sebelum SIPINTAS. Begitu mahasiswanya punya seminar akhir di SIPINTAS, baris arsipnya tidak dihitung lagi (hanya dikirim sebagai pembanding).
+  Tautan: `tugas_akhir_id`, cadangan nama sama + angkatan selisih ≤ 1. `pembimbing_kode` dst. dipakai bila orangnya belum ada; menambahkan dosen dengan kode itu di Pengguna & Akses langsung menampilkan namanya.
+- Yang tidak ada di SIPINTAS: `ss_kbk` (Lab/KBK per skripsi; bila kosong: dari arsip, lalu perkiraan menurut lab pembimbing yang ditandai), `ss_angkatan` (jumlah mahasiswa per angkatan, penyebut persen), `ss_rekap` (2021, hanya jumlah).
+- RPC `sipintas.ss_data()` (tanpa nilai), `ss_atur_kbk(id, kbk)`, `ss_atur_angkatan([{a, n, c}])`. Satu pintu `private.ss_cek()` = superadmin. **Membuka akses untuk pejabat**: ubah fungsi itu dan syarat `modul()`/`KHUSUS` di `sipintas-eksekutif.js`.
+  Galat: 42501 akses, 22023 isian salah, P0002 tidak ada. Setiap perubahan tercatat di `core.audit_log`.
+
+UI: `sipintas/js/sipintas-statistik-skripsi.js` (Ringkasan, Per dosen, Daftar ujian), `sipintas/css/sipintas-statistik-skripsi.css`. Semua angka dihitung di browser dari baris `ss_data`. Ujian yang tanggalnya belum lewat
+ditampilkan sebagai terjadwal dan tidak dihitung; tahun berjalan dibandingkan dengan tanggal yang sama tahun lalu. `sipintas-eksekutif.js`: tab khusus superadmin kini terdaftar di `KHUSUS`; `kartuGrafik` mendapat opsi `tabelAwal`,
+`grafikKolom` memberi angka pada seri `utama: true`; bawaannya tetap, grafik lama tidak berubah.
+
+Impor dari Excel: `python3 supabase/tools/bangun_impor_statistik_skripsi.py "<berkas.xlsx>"` → `_impor_lokal/28_impor_statistik_skripsi.sql` + laporan (data mahasiswa, tidak di-commit). Pembetulan tanggal (`KOREKSI`) dan padanan kode dosen
+(`ALIAS`, `NAMA_DOSEN`) ada di awal skrip. SQL-nya aman diulang (baris yang sudah ada tidak ditimpa) dan diakhiri tabel pembanding: semua tahun harus "cocok".
+
+Uji: `tests/db_statistik_skripsi.sh` (data rekaan + `tests/33_uji_statistik_skripsi.sql`, 75 pemeriksaan), `tests/uji_ui_statistik_skripsi.sh` (48, setelah `db_semua.sh`; setiap angka di layar dibandingkan dengan hitungan ulang dari tabel mentah,
+dengan arsip asli maupun data rekaan).

@@ -146,8 +146,8 @@ insert into sipintas.kk_detil (kelompok_id, tanggal, titik, persen) select id, c
 insert into sipintas.kk_plot (kelompok_id, tanggal, titik) select id, current_date, 50 from sipintas.kk_kelompok where periode_id = :'per' and no = 2;
 set local role authenticated;
 select pg_temp.sebagai(:'dosen_lepas');
-select pg_temp.cek((select l -> 'kelompok' -> 'progres' = '{"s1":75,"s2":60,"s3":25,"uji":false}'::jsonb and l -> 'kelompok' ->> 'id' is not null
-                    from jsonb_array_elements(sipintas.kk_peta(:'per') -> 'lokasi') l where l ->> 'kode' = 'A'), 'progres kelompok di peta: Shift 1 75%, Shift 2 60%, Shift 3 25%');
+select pg_temp.cek((select l -> 'kelompok' -> 'progres' = '{"s1":37.5,"s2":60,"s3":25,"uji":false}'::jsonb and l -> 'kelompok' ->> 'id' is not null
+                    from jsonb_array_elements(sipintas.kk_peta(:'per') -> 'lokasi') l where l ->> 'kode' = 'A'), 'progres kelompok di peta: Shift 1 37,5% (titik terukur saja, belum ada hitungan), Shift 2 60%, Shift 3 25%');
 reset role;
 
 -- ---------- 6. Perbaikan: set lokasi diganti (unduh -> sunting di QGIS -> unggah lagi) -> kelompok tetap di lokasinya ----------

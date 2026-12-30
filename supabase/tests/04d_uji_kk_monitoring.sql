@@ -113,10 +113,10 @@ select pg_temp.isi(:'d1', :'k1', 'kerangka', :'h'::date - 5, '{"titik_poligon":9
 select pg_temp.sebagai(:'d6');
 select sipintas.kk_monitoring_kelompok(:'k1') as d \gset
 select pg_temp.cek((select string_agg((x ->> 'tanggal')::date - :'h'::date || ':' || (x ->> 'persen_kkh'), ' ' order by i) from jsonb_array_elements(:'d'::jsonb -> 'kerangka') with ordinality t(x, i))
-                   = '-6:22.22 -5:83.33', 'dosen Shift 1 mengisi kelompoknya pada dua tanggal Shift 1; riwayat per tanggal tersimpan');
+                   = '-6:11.11 -5:91.67', 'dosen Shift 1 mengisi kelompoknya pada dua tanggal Shift 1; riwayat per tanggal tersimpan');
 select pg_temp.cek(:'d'::jsonb -> 'kerangka' -> 1 ->> 'oleh' = :'kd1' and :'d'::jsonb -> 'kerangka' -> 1 ->> 'catatan' = 'KKV cabang menyusul'
                and (:'d'::jsonb -> 'kerangka' -> 1 ->> 'fs_ok')::boolean and (:'d'::jsonb -> 'kerangka' -> 1 ->> 'fl_ok')::boolean and (:'d'::jsonb -> 'kerangka' -> 1 ->> 'dh_ok')::boolean
-               and (:'d'::jsonb -> 'kerangka' -> 1 ->> 'dh_rerata')::numeric = 9 and (:'d'::jsonb -> 'kerangka' -> 1 ->> 'persen_kkv')::numeric = 50,
+               and (:'d'::jsonb -> 'kerangka' -> 1 ->> 'dh_rerata')::numeric = 9 and (:'d'::jsonb -> 'kerangka' -> 1 ->> 'persen_kkv')::numeric = 75,
    'pengisi (kode dosen), catatan, dan hitungan otomatis; fs negatif dibandingkan nilai mutlaknya');
 select pg_temp.tolak_isi(:'d1', :'k3', 'kerangka', :'h'::date - 5, '{"titik_poligon":9}', '42501', 'dosen Shift 1 kelompok 1-2 mengisi kelompok 3 di Shift 1');
 select pg_temp.tolak_isi(:'d1', :'k1', 'kerangka', :'h'::date - 1, '{"titik_poligon":9}', '42501', 'dosen Shift 1 mengisi kelompok bimbingannya pada tanggal Shift 2');
@@ -148,8 +148,8 @@ select pg_temp.tolak_isi(:'tendik_biasa', :'k1', 'detil', :'h', '{"titik":10}', 
 select pg_temp.isi('sigitm@ugm.ac.id', :'k5', 'plot', :'h'::date + 3, '{"titik":5}');
 select pg_temp.isi(:'superadmin', :'k5', 'kerangka', :'h'::date - 6, '{"titik_poligon":4,"titik_cabang":0,"kkh_poligon":2}');
 select pg_temp.sebagai(:'d6');
-select pg_temp.cek((select x -> 'plot' -> 0 ->> 'titik' = '5' and (x -> 'kerangka' -> 0 ->> 'persen_kkh')::numeric = 50 and (x -> 'kerangka' -> 0 ->> 'persen_kkv')::numeric = 0
-                    from sipintas.kk_monitoring_kelompok(:'k5') x), 'admin & superadmin mengisi kelompok mana pun pada tanggal mana pun; tanpa titik cabang = persen titik poligon saja');
+select pg_temp.cek((select x -> 'plot' -> 0 ->> 'titik' = '5' and (x -> 'kerangka' -> 0 ->> 'persen_kkh')::numeric = 25 and (x -> 'kerangka' -> 0 ->> 'persen_kkv')::numeric = 0
+                    from sipintas.kk_monitoring_kelompok(:'k5') x), 'admin & superadmin mengisi kelompok mana pun pada tanggal mana pun; tanpa titik cabang = separuh persen titik poligon');
 
 -- ---------- 3. Pemeriksaan isian ----------
 select pg_temp.tolak_isi(:'d3', :'k3', 'kerangka', :'h', '{"titik_cabang":3}', '22023', 'jumlah titik poligon kosong');
@@ -164,6 +164,44 @@ select pg_temp.tolak_isi(:'d3', :'k1', 'detil', :'h', '{"persen":10}', '22023', 
 select pg_temp.tolak_isi(:'d3', :'k1', 'detil', :'h', jsonb_build_object('titik', 1, 'catatan', repeat('x', 501)), '22023', 'catatan lebih dari 500 karakter');
 select pg_temp.tolak_isi(:'d3', :'k1', 'lain', :'h', '{"titik":1}', '22023', 'pekerjaan yang tidak dikenal');
 select pg_temp.tolak_isi(:'d3', :'k1', 'detil', :'h', '[1]', '22023', 'format bukan objek');
+
+-- ---------- 3b. Persen KKH dan KKV: 50% titik terukur + 50% hitungan yang MEMENUHI toleransi (Pak RMY lewat Calvin, 30 Des 2026) ----------
+savepoint persen;
+-- simpan satu catatan kerangka kelompok 3 (satu-satunya), kembalikan "KKH KKV Shift1"
+create or replace function pg_temp.persen(per uuid, k uuid, t date, d jsonb) returns text language plpgsql as $$
+declare x jsonb;
+begin
+  perform sipintas.kk_simpan_progres(k, 'kerangka', t, d);
+  select z into x from jsonb_array_elements(sipintas.kk_monitoring(per) -> 'kelompok') z where z ->> 'id' = k::text;
+  return concat_ws(' ', trim_scale((x -> 'kerangka' ->> 'persen_kkh')::numeric), trim_scale((x -> 'kerangka' ->> 'persen_kkv')::numeric), trim_scale((x ->> 's1')::numeric));
+end $$;
+grant execute on all functions in schema pg_temp to authenticated, anon;
+select pg_temp.sebagai('sigitm@ugm.ac.id');
+\set penuh '{"titik_poligon":8,"titik_cabang":4,"kkh_poligon":8,"kkh_cabang":4,"kkv_poligon":8,"kkv_cabang":4}'
+select pg_temp.cek(pg_temp.persen(:'per', :'k3', :'h'::date - 6, '{"titik_poligon":8,"titik_cabang":4}') = '0 0 0', 'persen: belum ada yang diukur = 0%');
+select pg_temp.cek(pg_temp.persen(:'per', :'k3', :'h'::date - 6, :'penuh') = '50 50 50', 'persen: semua titik terukur tanpa hitungan = 50%, bukan 100%');
+select pg_temp.cek(pg_temp.persen(:'per', :'k3', :'h'::date - 6, :'penuh'::jsonb || '{"fs":10,"fs_toleransi":28.28}') = '75 50 62.5', 'persen: sudut memenuhi = +25% di KKH; Shift 1 = rata-rata KKH dan KKV');
+select pg_temp.cek(pg_temp.persen(:'per', :'k3', :'h'::date - 6, :'penuh'::jsonb || '{"fl":10001}') = '75 50 62.5', 'persen: linier memenuhi = +25% di KKH');
+select pg_temp.cek(pg_temp.persen(:'per', :'k3', :'h'::date - 6, :'penuh'::jsonb || '{"dh_pergi":5,"dh_pulang":-7,"dh_toleransi":10}') = '50 100 75', 'persen: beda tinggi memenuhi = +50% di KKV, KKH tidak terpengaruh');
+select pg_temp.cek(pg_temp.persen(:'per', :'k3', :'h'::date - 6, :'penuh'::jsonb || '{"fs":-10,"fs_toleransi":28.28,"fl":12000,"dh_pergi":5,"dh_pulang":-7,"dh_toleransi":10}') = '100 100 100', 'persen: semua titik terukur dan semua hitungan memenuhi = 100%');
+select pg_temp.cek(pg_temp.persen(:'per', :'k3', :'h'::date - 6, :'penuh'::jsonb || '{"fs":-28.29,"fs_toleransi":28.28,"fl":9999,"dh_pergi":15,"dh_pulang":-7,"dh_toleransi":10}') = '50 50 50', 'persen: hitungan ada tetapi tidak memenuhi = sama dengan belum dihitung');
+select pg_temp.cek(pg_temp.persen(:'per', :'k3', :'h'::date - 6, :'penuh'::jsonb || '{"fs":28,"fs_toleransi":28,"fl":10000,"dh_pergi":10,"dh_pulang":-10,"dh_toleransi":10}') = '50 50 50', 'persen: tepat sama dengan batas toleransi = tidak memenuhi (batasnya kurang dari / lebih dari)');
+select pg_temp.cek(pg_temp.persen(:'per', :'k3', :'h'::date - 6, :'penuh'::jsonb || '{"fs":1,"dh_pergi":1,"dh_toleransi":10}') = '50 50 50', 'persen: fs tanpa toleransi dan beda tinggi tanpa arah pulang belum terhitung');
+select pg_temp.cek(pg_temp.persen(:'per', :'k3', :'h'::date - 6, :'penuh'::jsonb || '{"dh_pergi":5,"dh_pulang":-7}') = '50 50 50', 'persen: beda tinggi tanpa 12 mm akar D belum terhitung');
+select pg_temp.cek(pg_temp.persen(:'per', :'k3', :'h'::date - 6, '{"titik_poligon":8,"titik_cabang":4,"kkh_poligon":8,"kkh_cabang":3,"kkv_poligon":7,"kkv_cabang":4,"fs":-10,"fs_toleransi":28.28,"fl":12000,"dh_pergi":5,"dh_pulang":-7,"dh_toleransi":10}')
+                   = '93.75 96.88 95.32', 'persen: hitungan memenuhi tetapi satu titik belum terukur = belum 100%');
+select pg_temp.cek(pg_temp.persen(:'per', :'k3', :'h'::date - 6, '{"titik_poligon":6,"titik_cabang":0,"kkh_poligon":6,"kkv_poligon":3,"fs":2,"fs_toleransi":24,"fl":20000}') = '100 25 62.5', 'persen: tanpa titik cabang, 100% cukup dari titik poligon dan hitungannya');
+-- semua kombinasi titik x hitungan: 100% hanya bila semuanya lengkap dan memenuhi, dan tidak pernah di luar 0-100
+reset role;
+insert into sipintas.kk_kerangka (kelompok_id, tanggal, titik_poligon, titik_cabang, kkh_poligon, kkh_cabang, fs, fs_toleransi, fl, kkv_poligon, kkv_cabang, dh_pergi, dh_pulang, dh_toleransi)
+  select :'k4', date '2000-01-01' + (row_number() over ())::int, 8, 4, p, c, s, 28, l, p, c, d, -d, 10
+    from (values (0), (7), (8)) a(p), (values (null), (3), (4)) b(c), (values (null), (27.999), (28), (-27.999), (-40)) e(s), (values (null), (9999.99), (10000), (10000.01)) f(l), (values (null), (9.999), (10), (-9.999)) g(d);
+select pg_temp.cek((select count(*) = 720 and bool_and((persen_kkh = 100) = (kkh_poligon = 8 and kkh_cabang is not distinct from 4 and fs_ok is true and fl_ok is true))
+                         and bool_and((persen_kkv = 100) = (kkv_poligon = 8 and kkv_cabang is not distinct from 4 and dh_ok is true))
+                         and min(least(persen_kkh, persen_kkv)) = 0 and max(greatest(persen_kkh, persen_kkv)) = 100 and count(*) filter (where persen_kkh = 100) = 8
+                      from sipintas.kk_kerangka where kelompok_id = :'k4' and tanggal < '2010-01-01'), 'persen: di 720 kombinasi, 100% hanya bila semua titik terukur dan statusnya Memenuhi semua');
+rollback to savepoint persen;
+set local role authenticated;
 
 -- ---------- 4. Presensi: dosen mana pun yang bertugas di shift tanggal itu, untuk semua kelompok ----------
 select pg_temp.sebagai(:'d3');
@@ -213,7 +251,7 @@ select pg_temp.isi(:'d1', :'k1', 'kerangka', :'h', '{"titik_poligon":9,"titik_ca
 select pg_temp.isi(:'d3', :'k1', 'kerangka', :'h', '{"titik_poligon":9,"titik_cabang":3,"kkh_poligon":9,"kkh_cabang":3}');
 select pg_temp.isi(:'d3', :'k1', 'detil', :'h', '{"titik":50}');
 select pg_temp.sebagai(:'d6');
-select pg_temp.cek((select x -> 'kerangka' -> -1 ->> 'tanggal' = :'h' and (x -> 'kerangka' -> -1 ->> 'persen_kkh')::numeric = 100 and x -> 'detil' -> -1 ->> 'titik' = '50'
+select pg_temp.cek((select x -> 'kerangka' -> -1 ->> 'tanggal' = :'h' and (x -> 'kerangka' -> -1 ->> 'persen_kkh')::numeric = 50 and x -> 'detil' -> -1 ->> 'titik' = '50'
                     from sipintas.kk_monitoring_kelompok(:'k1') x), 'hari pergantian: dosen Shift 1 mengisi kerangka, dosen Shift 2 melanjutkannya dan mulai mengisi detil');
 select pg_temp.tolak_isi(:'d1', :'k1', 'detil', :'h', '{"titik":60}', '42501', 'hari pergantian: dosen Shift 1 tetap tidak mengisi pekerjaan Shift 2');
 select pg_temp.tolak_isi(:'d3', :'k1', 'plot', :'h', '{"titik":10}', '42501', 'hari pergantian Shift 1-2: plotting belum dapat diisi');
@@ -380,8 +418,8 @@ select count(sipintas.kk_simpan_progres((k ->> 'id')::uuid, 'kerangka', :'h'::da
          'fs', x.fs, 'fs_toleransi', x.tol, 'fl', x.fl, 'kkv_poligon', x.ag, 'kkv_cabang', x.ai, 'dh_pergi', x.pergi, 'dh_pulang', x.pulang, 'dh_toleransi', x.tol12))::text) as n
   from jsonb_array_elements(sipintas.kk_monitoring(:'per2') -> 'kelompok') k join kk25 x on x.no = (k ->> 'no')::int \gset
 create temp table hasil as select x.*, k -> 'kerangka' as r from jsonb_array_elements(sipintas.kk_monitoring(:'per2') -> 'kelompok') k join kk25 x on x.no = (k ->> 'no')::int;
-select pg_temp.cek((select count(*) from hasil where abs((r ->> 'persen_kkh')::numeric - 100 * aa) < 0.01 and abs((r ->> 'persen_kkv')::numeric - 100 * ak) < 0.01) = 28,
-   '% pengukuran KKH dan KKV sama dengan kolom AA dan AK di 28 kelompok');
+select pg_temp.cek((select count(*) from hasil where abs((r ->> 'persen_kkh')::numeric - (50 * aa + 50)) < 0.01 and abs((r ->> 'persen_kkv')::numeric - (50 * ak + 50)) < 0.01) = 28,
+   'KKH dan KKV = separuh kolom AA dan AK + 50 (semua hitungannya memenuhi) di 28 kelompok');
 select pg_temp.cek((select bool_and((r ->> 'fs_ok')::boolean and (r ->> 'fl_ok')::boolean and (r ->> 'dh_ok')::boolean) from hasil), 'status toleransi sudut, linier, dan KKV: Memenuhi di 28 kelompok, sama dengan spreadsheet');
 select pg_temp.cek((select count(*) from hasil where abs(abs((r ->> 'dh_rerata')::numeric) - abs(an)) < 0.01) = 24
                and (select string_agg(no::text, ',' order by no) from hasil where abs(abs((r ->> 'dh_rerata')::numeric) - abs(an)) >= 0.01) = '3,6,23,24',

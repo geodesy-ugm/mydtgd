@@ -628,6 +628,9 @@ table.kk-riwayat td { vertical-align: middle; font-variant-numeric: tabular-nums
 .kk-pm + .input { border-radius: 0 12px 12px 0; }
 .kk-hitung { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 40px; background: #f8fafc; border-radius: 10px; padding: 6px 12px; font-size: 13px; font-weight: 600; }
 .kk-hitung .bar-progres { min-width: 130px; }
+.kk-hitung small { font-weight: 500; white-space: nowrap; }
+.kk-hitung.jumlah { background: var(--blue-50); color: var(--navy-800); font-size: 14px; font-weight: 700; }
+.kk-bobot { margin-top: 10px; }
 /* presensi */
 .kk-ps-nav { margin-bottom: 16px; }
 .kk-ps-nav .seg-tabs { margin: 0; }
@@ -701,6 +704,10 @@ table.kk-ps-tabel .kk-ps-n { text-align: right; font-weight: 700; }
   .kk-mon-daftar > .card { padding: 14px; }
   .kk-form { padding: 12px; }
   .kk-grup { padding: 6px 10px 12px; }
+  .kk-hitung { flex-wrap: wrap; gap: 4px 12px; }
+  .kk-hitung > span { flex: 1 1 90px; }   /* hasilnya turun baris hanya di layar yang sangat sempit */
+  .kk-hitung output { margin-left: auto; }
+  .kk-hitung .bar-progres { min-width: 98px; }
   .kk-grup .form-grid, .kk-grup .form-grid.rapat { grid-template-columns: repeat(auto-fill, minmax(min(100%, 116px), 1fr)); gap: 10px; }
   .kk-pm { width: 34px; }
   .kk-isian .input { padding-left: 10px; }

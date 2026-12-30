@@ -254,16 +254,35 @@ with sync_playwright() as pw:
     cek("Melebihi jumlah titik poligon (9)" in f.inner_text(), "titik terukur melebihi jumlah titik: ditandai di kotaknya")
     kotakF.nth(2).fill("9"); sama = "bertanda sama" in f.inner_text(); f.locator("button[aria-label='Ganti tanda plus/minus ∆h pulang']").click()
     cek(sama and "bertanda sama" not in f.inner_text(), "∆h pergi dan pulang bertanda sama (reratanya nyaris nol, selalu Memenuhi): diperingatkan sampai tandanya dibetulkan")
-    hit = [rapi(x) for x in f.locator(".kk-hitung").all_inner_texts()]
-    cek(hit == ["Pengukuran KKH 83%", "Sudut (|fs| < toleransi) Memenuhi", "Linier (fl > 10.000) Memenuhi", "Pengukuran KKV 50%", "∆h rerata = (pergi − pulang) / 2 9 mm", "KKV (|∆h rerata| < 12 mm √D) Memenuhi"], f"hitungan langsung (kelompok 1 KK 2025): {hit}")
+    hitungan = lambda: [rapi(x) for x in f.locator(".kk-hitung").all_inner_texts()]
+    hit = hitungan()
+    cek(hit == ["Pengukuran bobot 50% 83%", "Sudut (|fs| < toleransi) bobot 25% Memenuhi", "Linier (fl > 10.000) bobot 25% Memenuhi", "Progres KKH 92%",
+                "Pengukuran bobot 50% 50%", "∆h rerata = (pergi − pulang) / 2 9 mm", "∆h (|rerata| < 12 mm √D) bobot 50% Memenuhi", "Progres KKV 75%"], f"hitungan langsung (kelompok 1 KK 2025): {hit}")
     kotakF.nth(4).fill("-31")
-    cek("Sudut (|fs| < toleransi) Tidak memenuhi" in rapi(f.inner_text()), "fs −31″ dengan toleransi 30″: Tidak memenuhi (nilai mutlak)")
-    kotakF.nth(4).fill("26,25"); shot(c, "03_form_kerangka")
+    cek("Sudut (|fs| < toleransi) bobot 25% Tidak memenuhi" in hitungan() and "Progres KKH 67%" in hitungan(), "fs −31″ dengan toleransi 30″: Tidak memenuhi (nilai mutlak), dan progres KKH turun ke 67%")
+    # persen 100% hanya bila semua titik terukur DAN hitungannya memenuhi (Pak RMY, 30 Des 2026)
+    for i, v in ((3, "3"), (4, ""), (5, ""), (6, ""), (8, "3"), (9, ""), (10, ""), (11, "")): kotakF.nth(i).fill(v)
+    cek([x for x in hitungan() if x.startswith(("Progres", "Pengukuran"))] == ["Pengukuran bobot 50% 100%", "Progres KKH 50%", "Pengukuran bobot 50% 100%", "Progres KKV 50%"], f"semua titik terukur, belum ada hitungan: KKH dan KKV 50%, bukan 100% ({hitungan()})")
+    kotakF.nth(4).fill("26,25"); kotakF.nth(5).fill("30")
+    cek("Progres KKH 75%" in hitungan() and "Linier (fl > 10.000) bobot 25% Belum dihitung" in hitungan(), "sudut memenuhi, linier belum dihitung: KKH 75%")
+    for i, v in ((6, "49.326"), (9, "10"), (10, "-8"), (11, "10,1")): kotakF.nth(i).fill(v)
+    cek("Progres KKH 100%" in hitungan() and "Progres KKV 100%" in hitungan(), "semua titik terukur dan semua hitungan memenuhi: 100%")
+    for i, v in ((2, "9"), (3, "2"), (8, "0")): kotakF.nth(i).fill(v)
+    cek(hitungan() == hit, "isian dikembalikan: hitungannya sama lagi"); shot(c, "03_form_kerangka")
+    lewat = []
+    for lebar in (390, 360, 320):
+        c.set_viewport_size({"width": lebar, "height": 844}); c.wait_for_timeout(150)
+        lewat += f.evaluate("""(f, w) => [...f.querySelectorAll('.kk-grup')].flatMap((g) => [...g.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().right > g.getBoundingClientRect().right).map((e) => w + ': ' + e.className))""", lebar)
+        if c.evaluate("document.documentElement.scrollWidth") > lebar: lewat.append(f"{lebar}: halaman melebar")
+    c.set_viewport_size({"width": 1280, "height": 900})
+    cek(not lewat, f"ponsel 390, 360, dan 320 px: isi formulir kerangka tidak melewati bingkainya {lewat[:4]}")
     c.click("[data-kerja='kerangka'] button[type=submit]"); toast(c); c.wait_for_timeout(300)
     t = teks(c, "[data-kerja='kerangka']")
     cek(all(x in t for x in ("Titik poligon 9/9 · cabang 2/3", "26,25″ / 30″", "1 : 49.326", "10 mm dan -8 mm", "9 mm / 10,1 mm")) and kartu(c, "kerangka").locator(".kk-hasil .badge.ok").count() == 3, "ringkasan kerangka setelah disimpan")
     r = db("select persen_kkh, persen_kkv, dh_rerata, fl from sipintas.kk_kerangka where kelompok_id = %s", kel[1])[0]
-    cek([float(x) for x in r] == [83.33, 50.0, 9.0, 49326.0], "nilai di database sama dengan pratinjau formulir")
+    cek([float(x) for x in r] == [91.67, 75.0, 9.0, 49326.0], "nilai di database sama dengan pratinjau formulir")
+    cek([rapi(x) for x in kartu(c, "kerangka").locator(".kk-blok .split").all_inner_texts()] == ["Horizontal (KKH) 92%", "Vertikal (KKV) 75%"]
+        and "KKH: 50% titik terukur, 25% sudut, 25% linier. KKV: 50% titik terukur, 50% ∆h." in t, "halaman kelompok: persen KKH dan KKV memuat hitungannya, dengan keterangan bobot")
 
     # ---------- 5. Ubah, hapus, perubahan belum disimpan
     kartu(c, "detil").locator("button[aria-label^='Ubah catatan']").first.click()
@@ -295,7 +314,8 @@ with sync_playwright() as pw:
     g = page_as(br, d6); buka(g, "/monitoring")
     cek(g.locator("table.kk-mon tbody tr").count() == 6 and g.locator(".toolbar .eks-seg").count() == 0, "dosen tanpa tugas KK melihat semua kelompok")
     sel1 = [rapi(x) for x in g.locator("table.kk-mon tbody tr").first.locator("td").all_inner_texts()]
-    cek(sel1 == ["Kel 1 Lokasi A", f"{kode[d1]} 67% KKH 83% · KKV 50% Sudut Linier KKV", f"{kode[d3]} 36% 420 titik · 3/9 poligon", f"{kode[d5]} —", panjang(hari)], f"isi baris ringkasan: {sel1}")
+    cek(sel1 == ["Kel 1 Lokasi A", f"{kode[d1]} 83% KKH 92% · KKV 75% Sudut Linier ∆h", f"{kode[d3]} 36% 420 titik · 3/9 poligon", f"{kode[d5]} —", panjang(hari)], f"isi baris ringkasan: {sel1}")
+    cek("KKH dan KKV: 50% dari titik terukur, 50% dari hitungan yang memenuhi toleransi" in teks(g, "#app"), "ringkasan: keterangan arti persen KKH dan KKV")
 
     # ---------- 7. Admin: semua kelompok dan tanggal; plotting dan uji peta
     buka(a, f"/monitoring/{kel[2]}")
@@ -375,12 +395,12 @@ with sync_playwright() as pw:
     buka(g, "/monitoring")
     with g.expect_download() as dl: g.click("button:has-text('Unduh CSV')")
     rows = list(csv.DictReader(io.StringIO(open(dl.value.path(), encoding="utf-8-sig").read())))
-    cek(len(rows) == 6 and rows[0]["% KKH"] == "83.33" and rows[0]["KKV"] == "Memenuhi" and rows[1]["% plotting"] == "27.78" and rows[1]["Kelompok penguji"] == "5" and rows[1]["Planimetris: %"] == "80", "CSV progres: satu baris per kelompok, seluruh kolom")
+    cek(len(rows) == 6 and rows[0]["% KKH"] == "91.67" and rows[0]["% KKV"] == "75" and rows[0]["KKV"] == "Memenuhi" and rows[1]["% plotting"] == "27.78" and rows[1]["Kelompok penguji"] == "5" and rows[1]["Planimetris: %"] == "80", "CSV progres: satu baris per kelompok, seluruh kolom")
 
     # ---------- 10. Peta Lokasi → progres kelompok
     buka(g, "/peta"); g.wait_for_selector(".kk-peta-dosen .leaflet-tooltip")
     p3 = g.locator(".kk-peta-daftar a.kk-p3")
-    cek(p3.count() == 3 and p3.first.get_attribute("aria-label") == "Progres kelompok 1: Shift 1 67%, Shift 2 36%, Shift 3 belum ada. Buka rincian", f"peta: kolom Progres ({p3.first.get_attribute('aria-label')})")
+    cek(p3.count() == 3 and p3.first.get_attribute("aria-label") == "Progres kelompok 1: Shift 1 83%, Shift 2 36%, Shift 3 belum ada. Buka rincian", f"peta: kolom Progres ({p3.first.get_attribute('aria-label')})")
     g.locator(".kk-peta-daftar tbody tr").nth(1).click(); g.wait_for_selector(".leaflet-popup"); g.wait_for_timeout(500)
     cek("Shift 1 — Shift 2 100% Shift 3 28% Lihat progres kelompok" in teks(g, ".leaflet-popup-content"), f"popup peta memuat progres ({teks(g, '.leaflet-popup-content')})")
     g.click(".leaflet-popup a:has-text('Lihat progres kelompok')"); g.wait_for_selector(".kk-mon-daftar .card-head")

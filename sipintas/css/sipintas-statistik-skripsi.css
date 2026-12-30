@@ -1,0 +1,77 @@
+/* ==========================================================================
+   SIPINTAS — Statistik Skripsi (tab Dashboard Eksekutif, superadmin)
+   Memakai variabel warna & komponen dari sipintas.css. JS: js/sipintas-statistik-skripsi.js
+   ========================================================================== */
+.ss-bilah { margin-top: 0; }
+.ss-sumber { margin-left: auto; }
+.ss .eks-tabel { margin-top: 14px; }
+.ss .ss-periksa { margin-bottom: 0; }
+
+/* ---------- Tabel rekap ---------- */
+.ss table.eks-data th { position: static; text-transform: none; letter-spacing: 0; font-size: 12.5px; padding: 7px 9px; }
+.ss table.eks-data td { padding: 7px 9px; vertical-align: middle; }
+.ss table.eks-data td.num { font-weight: 500; }
+.ss table.eks-data td.num b { font-weight: 800; }
+.ss table.eks-data .ss-akhir { border-left: 1px solid var(--line); }
+.ss table.eks-data .ss-akhir ~ .ss-akhir { border-left: 0; }
+.ss table.eks-data .ss-nol { color: #94a3b8; }
+.ss table.eks-data th.ss-kini { color: var(--blue-600); }
+.ss table.eks-data tr.ss-jml td { background: #f8fafc; font-weight: 700; color: var(--ink-900); }
+.ss table.eks-data tr.ss-seksi td { background: #f8fafc; font-size: 12px; font-weight: 700; color: var(--ink-500); padding: 5px 9px; }
+.ss tr.ss-seksi td span { position: sticky; left: 9px; }
+
+/* Kolom pertama tetap terlihat saat tabel digeser */
+.ss table.ss-bulan th:first-child, .ss table.ss-bulan tr:not(.ss-seksi) td:first-child,
+.ss table.ss-matriks th:first-child, .ss table.ss-matriks td:first-child { position: sticky; left: 0; z-index: 1; }
+.ss table.ss-matriks tr:not(.ss-jml) td:first-child, .ss table.ss-bulan tr:not(.ss-seksi) td:first-child { background: #fff; }
+
+/* Bulan sebagai kolom; baris tahun terpilih ditebalkan */
+.ss table.ss-bulan tr:not(.ss-seksi) td:first-child { font-weight: 600; color: var(--ink-700); white-space: nowrap; }
+.ss table.ss-bulan tr.ss-utama td, .ss table.ss-bulan tr.ss-utama td:first-child { background: var(--blue-50); font-weight: 800; color: var(--ink-900); }
+.ss table.ss-bulan tr.ss-utama td.ss-nol { color: #94a3b8; font-weight: 500; }
+
+/* Angkatan × tahun ujian: hijau = tahun ke-4, biru muda = lewat tahun ke-4 (seperti di Excel) */
+.ss table.ss-matriks td.ss-tepat { background: var(--green-50); color: var(--green-600); font-weight: 800; }
+.ss table.ss-matriks td.ss-ada { background: var(--blue-50); }
+.ss table.ss-matriks td.ss-belum { background: #fafbfc; }
+.ss table.ss-matriks td.ss-sisa { color: var(--amber-600); font-weight: 800; }
+.ss table.ss-kbk-tabel td:first-child { min-width: 210px; }
+.ss .eks-tabel:has(> .ss-dosen) { max-width: 760px; }
+.ss table.ss-dosen th:first-child, .ss table.ss-dosen td:first-child { width: 44px; }
+
+/* ---------- Daftar ujian ---------- */
+.ss-saring .grow { min-width: 220px; }
+.ss table.ss-daftar td { vertical-align: top; }
+.ss table.ss-daftar .ss-mhs { min-width: 190px; }
+.ss table.ss-daftar .ss-judul { min-width: 260px; max-width: 460px; }
+.ss table.ss-daftar tr.ss-nanti td { color: var(--ink-500); }
+.input.ss-pilih { width: 88px; height: 32px; min-width: 0; padding: 0 8px; font-size: 13px; }
+.input.ss-pilih.ss-kira { border-style: dashed; border-color: var(--amber-600); color: var(--amber-600); }
+
+/* ---------- Perlu diperiksa ---------- */
+.ss-periksa summary { cursor: pointer; }
+.ss-periksa summary .badge { margin-left: 8px; }
+.ss-periksa-grup { margin-top: 14px; }
+.ss-periksa-grup h4 { display: inline-block; margin: 0 8px 4px 0; font-size: 14px; }
+.ss-periksa-grup ul { margin: 0; padding-left: 18px; columns: 2; column-gap: 32px; font-size: 14px; }
+.ss-periksa-grup li { break-inside: avoid; }
+
+/* ---------- Dialog ---------- */
+.ss-isi { display: flex; flex-direction: column; gap: 14px; }
+.ss-isi p { margin: 0; }
+.dialog.dlg-lebar .dlg-body:has(.ss-isi) { overflow-y: auto; }
+.ss-isi table.data th { position: static; text-transform: none; letter-spacing: 0; font-size: 12.5px; }
+.ss-isi table.data th, .ss-isi table.data td { padding: 7px 9px; }
+.ss-isi table.data td.num { font-weight: 500; }
+.ss-isi .ss-kini { color: var(--blue-600); }
+.ss-isi .ss-nol { color: #94a3b8; }
+.ss-isi tr.ss-jml td, .ss-isi table.data tr.ss-jml td.num { background: #f8fafc; font-weight: 700; }
+table.ss-form td { vertical-align: middle; }
+.ss-form .input { height: 36px; }
+.ss-form td:nth-child(2) .input { width: 110px; text-align: right; }
+.ss-form td:nth-child(4) .input { min-width: 220px; }
+
+@media (max-width: 760px) {
+  .ss-sumber { margin-left: 0; }
+  .ss-periksa-grup ul { columns: 1; }
+}
