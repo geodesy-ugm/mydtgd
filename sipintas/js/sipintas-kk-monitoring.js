@@ -9,7 +9,7 @@
    * Hak isi (dosen yang bertugas pada tanggal itu) dijaga server; di sini hanya menentukan
      tombol dan pilihan tanggal yang ditampilkan.
    * Angka progres KUMULATIF per tanggal. Hitungan di formulir hanya pratinjau; yang disimpan dan
-     ditampilkan berasal dari kolom terhitung di database (rumusnya harus sama: persenUkur, persenKerangka, dhRerata).
+     ditampilkan berasal dari kolom terhitung di database (rumusnya harus sama: persenUkur, persenKerangka, dhSelisih).
    ========================================================================== */
 (function () {
   "use strict";
@@ -81,7 +81,9 @@
     const p = Math.min(100, ukur) / 2 + 50 * memenuhi.filter(Boolean).length / memenuhi.length;
     return Math.round(100 * p + 1e-6) / 100;
   }
-  const dhRerata = (pergi, pulang) => kosong(pergi) || kosong(pulang) ? null : (pergi - pulang) / 2;
+  /** Selisih beda tinggi pergi + pulang dalam mm, sama dengan kolom dh_selisih. Diukur bolak-balik, jadi seharusnya 0; sisanya kesalahan ukur yang tidak
+      boleh lebih dari 12 mm √D. Dijumlahkan sebagai bilangan bulat 0,001 mm supaya selisih yang tepat di batas tidak meleset karena pembulatan. */
+  const dhSelisih = (pergi, pulang) => kosong(pergi) || kosong(pulang) ? null : (Math.round(pergi * 1000) + Math.round(pulang * 1000)) / 1000;
 
   const SHIFT = { 1: "Kerangka kontrol", 2: "Detil", 3: "Plotting dan uji peta" };
   const STATUS = { H: "Hadir", T: "Terlambat", S: "Sakit", I: "Izin", A: "Tanpa keterangan" };
@@ -262,7 +264,7 @@
       unduhCsv(`Progres Kemah Kerja ${periode.kode.replace("/", "-")}.csv`,
         ["Kelompok", "Lokasi", "Dosen Shift 1", "Dosen Shift 2", "Dosen Shift 3",
           "Tanggal kerangka", "Jumlah titik poligon", "Jumlah titik cabang", "KKH poligon terukur", "KKH cabang terukur", "% KKH", "fs (detik)", "Toleransi sudut (detik)", "Sudut", "fl (1:n)", "Linier",
-          "KKV poligon terukur", "KKV cabang terukur", "% KKV", "Beda tinggi pergi (mm)", "Beda tinggi pulang (mm)", "Beda tinggi rerata (mm)", "12 mm akar D (mm)", "KKV",
+          "KKV poligon terukur", "KKV cabang terukur", "% KKV", "Beda tinggi pergi (mm)", "Beda tinggi pulang (mm)", "Selisih pergi + pulang (mm)", "12 mm akar D (mm)", "KKV",
           "Tanggal detil", "Titik detil", "% detil", "Titik poligon terpakai", "Tanggal plotting", "Titik terplot", "% plotting",
           "Tanggal uji peta", "Kelompok penguji", "Planimetris: titik uji", "Planimetris: memenuhi", "Planimetris: %", "Planimetris: kelas", "Planimetris: catatan",
           "Elevasi: garis kontur", "Elevasi: titik uji", "Elevasi: memenuhi", "Elevasi: %", "Elevasi: kelas", "Elevasi: catatan", "Atribut"],
@@ -270,7 +272,7 @@
           const a = o(k.kerangka), b = o(k.detil), c = o(k.plot), u = o(k.uji);
           return [k.no, k.lokasi, kd(k, 1), kd(k, 2), kd(k, 3),
             a.tanggal, a.titik_poligon, a.titik_cabang, a.kkh_poligon, a.kkh_cabang, a.persen_kkh, a.fs, a.fs_toleransi, ya(a.fs_ok), a.fl, ya(a.fl_ok),
-            a.kkv_poligon, a.kkv_cabang, a.persen_kkv, a.dh_pergi, a.dh_pulang, a.dh_rerata, a.dh_toleransi, ya(a.dh_ok),
+            a.kkv_poligon, a.kkv_cabang, a.persen_kkv, a.dh_pergi, a.dh_pulang, a.dh_selisih, a.dh_toleransi, ya(a.dh_ok),
             b.tanggal, b.titik, b.persen, b.poligon, c.tanggal, c.titik, c.persen,
             u.tanggal, u.penguji_no, u.plan_titik, u.plan_memenuhi, u.plan_persen, u.plan_kelas, u.plan_catatan, u.elev_kontur, u.elev_titik, u.elev_memenuhi, u.elev_persen, u.elev_kelas, u.elev_catatan, u.atribut_catatan];
         }));
@@ -316,7 +318,7 @@
         catatan: catatan("Catatan (opsional)", v.catatan),
       };
       const ukurH = barisHitung("Pengukuran", { bobot: 50 }), sudut = barisHitung("Sudut (|fs| < toleransi)", { bobot: 25 }), linier = barisHitung("Linier (fl > 10.000)", { bobot: 25 }),
-        ukurV = barisHitung("Pengukuran", { bobot: 50 }), rerata = barisHitung("∆h rerata = (pergi − pulang) / 2"), tinggi = barisHitung("∆h (|rerata| < 12 mm √D)", { bobot: 50 }),
+        ukurV = barisHitung("Pengukuran", { bobot: 50 }), selisih = barisHitung("Selisih = ∆h pergi + ∆h pulang"), tinggi = barisHitung("∆h (|selisih| ≤ 12 mm √D)", { bobot: 50 }),
         kkh = barisHitung("Progres KKH", { jumlah: true }), kkv = barisHitung("Progres KKV", { jumlah: true }), tanda = h("span", { class: "hint warn" });
       const el = h("div", { class: "kk-form-isi" },
         kelompokIsian("Jumlah titik", h("div", { class: "form-grid" }, f.titik_poligon.el, f.titik_cabang.el)),
@@ -324,7 +326,7 @@
           kelompokIsian("Horizontal (KKH)", h("div", { class: "form-grid" }, f.kkh_poligon.el, f.kkh_cabang.el), ukurH.el,
             h("div", { class: "form-grid" }, f.fs.el, f.fs_toleransi.el, f.fl.el), sudut.el, linier.el, kkh.el),
           kelompokIsian("Vertikal (KKV)", h("div", { class: "form-grid" }, f.kkv_poligon.el, f.kkv_cabang.el), ukurV.el,
-            h("div", { class: "form-grid" }, f.dh_pergi.el, f.dh_pulang.el, f.dh_toleransi.el), tanda, rerata.el, tinggi.el, kkv.el)),
+            h("div", { class: "form-grid" }, f.dh_pergi.el, f.dh_pulang.el, f.dh_toleransi.el), tanda, selisih.el, tinggi.el, kkv.el)),
         f.catatan.el);
       function hitung() {
         const n = Object.fromEntries(Object.entries(f).filter(([k]) => k !== "catatan").map(([k, x]) => [k, x.nilai()]));
@@ -335,18 +337,20 @@
         const saran = n.titik_poligon > 0 ? 10 * Math.sqrt(n.titik_poligon) : null;
         f.fs_toleransi.pesan(saran && kosong(n.fs_toleransi) ? `10″√${n.titik_poligon} = ${ribu(saran)}″` : "");
         const ada = (...x) => x.every((y) => !kosong(y) && !Number.isNaN(y));
-        const r = ada(n.dh_pergi, n.dh_pulang) ? dhRerata(n.dh_pergi, n.dh_pulang) : null;
+        const s = ada(n.dh_pergi, n.dh_pulang) ? dhSelisih(n.dh_pergi, n.dh_pulang) : null;
         const okSudut = ada(n.fs, n.fs_toleransi) ? Math.abs(n.fs) < n.fs_toleransi : null, okLinier = ada(n.fl) ? n.fl > 10000 : null,
-          okTinggi = r !== null && ada(n.dh_toleransi) ? Math.abs(r) < n.dh_toleransi : null;
+          okTinggi = s !== null && ada(n.dh_toleransi) ? Math.abs(s) <= n.dh_toleransi : null;
         const uH = persenUkur(n.titik_poligon, n.titik_cabang, n.kkh_poligon, n.kkh_cabang), uV = persenUkur(n.titik_poligon, n.titik_cabang, n.kkv_poligon, n.kkv_cabang);
         ukurH.isi(batang(uH)); sudut.isi(memenuhi(okSudut)); linier.isi(memenuhi(okLinier)); kkh.isi(batang(persenKerangka(uH, okSudut, okLinier)));
         ukurV.isi(batang(uV)); tinggi.isi(memenuhi(okTinggi)); kkv.isi(batang(persenKerangka(uV, okTinggi)));
-        rerata.isi(h("b", { text: r === null ? "—" : `${ribu(r)} mm` }));
-        // tanda yang sama membuat rerata mendekati nol, sehingga selalu "Memenuhi" (terjadi di 3 kelompok KK 2025)
-        tanda.textContent = r !== null && n.dh_pergi * n.dh_pulang > 0 ? "∆h pergi dan pulang bertanda sama. Arah pulang lazimnya berlawanan tanda; periksa dengan tombol ±." : "";
+        selisih.isi(h("b", { text: s === null ? "—" : `${ribu(s)} mm` }));
+        // tanda sama hanya diperingatkan bila tidak memenuhi: pada jalur tertutup, kesalahan penutup pergi dan pulang memang bisa bertanda sama (mis. 3 dan 5 mm)
+        tanda.textContent = okTinggi === false && n.dh_pergi * n.dh_pulang > 0 ? "∆h pergi dan pulang bertanda sama. Arah pulang berlawanan, jadi tandanya seharusnya juga berlawanan; periksa dengan tombol ±." : "";
+        // tiga angka di belakang koma (atau titik) hampir pasti meter atau pemisah ribuan, padahal kotaknya mm
+        ["dh_pergi", "dh_pulang"].forEach((k) => { const meter = /[.,]\d{3}/.test(f[k].input.value); f[k].pesan(meter ? "Satuannya mm: 1,234 m ditulis 1234" : "", meter ? "warn" : ""); });
         return { n, salah };
       }
-      f.titik_cabang.pesan("Isi 0 bila tidak ada");
+      f.titik_cabang.pesan("Isi 0 bila tidak ada"); f.dh_toleransi.pesan("D dalam km");
       el.addEventListener("input", hitung); hitung();
       return { el, baca: () => {
         const { n, salah } = hitung();
@@ -488,13 +492,13 @@
             baris("Linier: fl, minimal 1 : 10.000", kosong(x.fl) ? "—" : `1 : ${ribu(x.fl)}`, x.fl_ok)),
           blok("Vertikal (KKV)", x.persen_kkv, "kkv",
             baris("∆h pergi dan pulang", kosong(x.dh_pergi) && kosong(x.dh_pulang) ? "—" : `${ribu(x.dh_pergi)} mm dan ${ribu(x.dh_pulang)} mm`),
-            baris("∆h rerata terhadap 12 mm √D", kosong(x.dh_rerata) ? "—" : `${ribu(x.dh_rerata)} mm / ${kosong(x.dh_toleransi) ? "—" : ribu(x.dh_toleransi) + " mm"}`, x.dh_ok))),
+            baris("Selisih pergi + pulang, maksimal 12 mm √D", kosong(x.dh_selisih) ? "—" : `${ribu(x.dh_selisih)} mm / ${kosong(x.dh_toleransi) ? "—" : ribu(x.dh_toleransi) + " mm"}`, x.dh_ok))),
         h("p", { class: "muted small kk-bobot", text: "KKH: 50% titik terukur, 25% sudut, 25% linier. KKV: 50% titik terukur, 50% ∆h. Sudut, linier, dan ∆h ikut dihitung bila sudah memenuhi toleransi." }),
         h("details", { class: "kk-riwayat-buka", open: d.kerangka.length > 1 }, h("summary", { text: `Riwayat per tanggal (${d.kerangka.length})` }),
-          tabelRiwayat("kerangka", ["KKH", "KKV", "fs", "fl", "∆h rerata"], (y) => [batang(y.persen_kkh), batang(y.persen_kkv),
+          tabelRiwayat("kerangka", ["KKH", "KKV", "fs", "fl", "Selisih ∆h"], (y) => [batang(y.persen_kkh), batang(y.persen_kkv),
             h("span", { class: "nowrap" }, kosong(y.fs) ? "—" : ribu(y.fs) + "″ ", kosong(y.fs) ? null : cek(y.fs_ok, y.fs_ok ? "✓" : kosong(y.fs_ok) ? "?" : "✗")),
             h("span", { class: "nowrap" }, kosong(y.fl) ? "—" : `1 : ${ribu(y.fl, 0)} `, kosong(y.fl) ? null : cek(y.fl_ok, y.fl_ok ? "✓" : "✗")),
-            h("span", { class: "nowrap" }, kosong(y.dh_rerata) ? "—" : ribu(y.dh_rerata) + " mm ", kosong(y.dh_rerata) ? null : cek(y.dh_ok, y.dh_ok ? "✓" : kosong(y.dh_ok) ? "?" : "✗"))]))];
+            h("span", { class: "nowrap" }, kosong(y.dh_selisih) ? "—" : ribu(y.dh_selisih) + " mm ", kosong(y.dh_selisih) ? null : cek(y.dh_ok, y.dh_ok ? "✓" : kosong(y.dh_ok) ? "?" : "✗"))]))];
       }
       const tambahan = (x, dulu) => h("span", { class: "nowrap" }, h("b", { text: ribu(x.titik) }), dulu ? h("small", { class: "muted", text: ` ${x.titik >= dulu.titik ? "+" : "−"}${ribu(Math.abs(x.titik - dulu.titik))}` }) : null);
       function isiDetil() {

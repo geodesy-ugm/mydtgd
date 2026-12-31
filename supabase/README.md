@@ -535,14 +535,18 @@ Menggantikan spreadsheet *Progres Harian KK*. `migrations/20261228000100_kk_moni
 `20261227000100_kk_peta_dosen.sql`; aman dijalankan ulang):
 - Tabel: `kk_jadwal` (tanggal shift 1–3), `kk_presensi` (per mahasiswa per tanggal: H/T/S/I/A), `kk_kerangka` (Shift 1), `kk_detil`
   (Shift 2), `kk_plot` dan `kk_uji_peta` (Shift 3). Progres dicatat per tanggal dengan angka **kumulatif**; catatan terbaru = keadaan sekarang.
-- Kolom terhitung di database: sudut |fs| < toleransi; linier fl > 10.000; Δh rerata = (pergi − pulang)/2 (formulir memperingatkan bila tandanya sama);
-  Δh |rerata| < 12 mm √D; % plotting = titik terplot / titik detil terbaru; persen KKH dan KKV (butir berikut).
+- Kolom terhitung di database: sudut |fs| < toleransi; linier fl > 10.000; KKV `dh_ok` = |`dh_selisih`| ≤ 12 mm √D dengan `dh_selisih` = Δh pergi + Δh pulang (mm, D dalam km);
+  % plotting = titik terplot / titik detil terbaru; persen KKH dan KKV (butir berikut).
+- **KKV memakai selisih pergi + pulang** (koreksi 31 Des 2026, `migrations/20261231000100_kk_selisih_beda_tinggi.sql`; jalankan setelah `20261230000500_kk_persen_hitungan.sql`, aman dijalankan
+  ulang; bila `20261230000500` dijalankan ulang, jalankan lagi file ini). Diukur bolak-balik, jumlahnya seharusnya 0, dan sisanya tidak boleh **lebih dari** 12 mm √D (tepat di batas masih memenuhi).
+  Sebelumnya yang dibandingkan reratanya, (pergi − pulang)/2; kolom `dh_rerata` dihapus. Catatan lama ikut dihitung ulang. Tabel hasil migrasinya menandai isian yang tandanya sama atau tampaknya diketik dalam meter;
+  formulir juga mengingatkan keduanya (tanda sama hanya bila tidak memenuhi, karena kesalahan penutup jalur tertutup bisa bertanda sama).
 - **Persen KKH dan KKV memuat hitungannya** (30 Des 2026, `migrations/20261230000500_kk_persen_hitungan.sql`; jalankan setelah `20261228003000_kk_polut_satu_penilai.sql`,
   aman dijalankan ulang; tidak bergantung pada migrasi SIPORTO, beban mengajar, dan statistik skripsi bertanggal sama). `private.kk_persen_kerangka` = 50% titik terukur
   (rerata % titik poligon dan % titik cabang; tanpa cabang = % poligon saja) + 50% dibagi rata ke hitungan yang **memenuhi** toleransi: KKH sudut 25% dan linier 25%, KKV Δh 50%.
   Yang belum diisi, belum lengkap (mis. fs tanpa toleransi), atau tidak memenuhi bernilai 0, jadi 100% hanya bila semua titik terukur dan semua hitungannya memenuhi. Shift 1 = rerata KKH dan KKV.
   Catatan lama ikut dihitung ulang; isian dan auditnya tidak berubah. Mengubah bobot = mengubah fungsi itu lalu membuat ulang kedua kolomnya (drop + add seperti di migrasi).
-- Pratinjau di formulir memakai rumus yang sama (`persenUkur`, `persenKerangka`, `dhRerata`): ubah keduanya bersamaan.
+- Pratinjau di formulir memakai rumus yang sama (`persenUkur`, `persenKerangka`, `dhSelisih`): ubah keduanya bersamaan.
 - **Siapa boleh mengisi** (dijaga server, `private.kk_cek_isi`): dosen pembimbing (= penilai) kelompok itu di shift yang bertugas pada
   tanggal catatan. Pekerjaan shift sebelumnya boleh dilanjutkan (detil di hari Shift 3 → dosen Shift 3), pekerjaan shift sesudahnya tidak.
   Presensi: dosen mana pun yang bertugas di shift tanggal itu, untuk semua kelompok. Admin KK/superadmin: semua kelompok dan tanggal dalam jadwal.
@@ -558,8 +562,8 @@ Menggantikan spreadsheet *Progres Harian KK*. `migrations/20261228000100_kk_moni
 UI: `sipintas/js/sipintas-kk-monitoring.js` (baru; dimuat sebelum `sipintas-kk.js`): `#/kk/monitoring`, `#/kk/monitoring/presensi`,
 `#/kk/monitoring/<kelompok_id>`; tombol **Atur jadwal shift** di Admin → Kelompok & progres dan di halaman Monitoring. Di ponsel (≤ 760 px)
 submenu semua modul SIPINTAS kini turun baris, tidak digeser ke samping.
-Uji: `tests/04d_uji_kk_monitoring.sql` (154 pemeriksaan, termasuk hari pergantian, persen KKH/KKV, dan pencocokan 28 kelompok KK 2025 tanpa data pribadi; ikut `tests/uji_kk_db.sh` = 428),
-`tests/uji_ui_kk_monitoring.py` (135) dan `tests/uji_ui_kk.py` (104), masing-masing setelah `db_semua.sh`; regresi UI PRGG (98), PRGG rekap dosen (41), KP (102).
+Uji: `tests/04d_uji_kk_monitoring.sql` (159 pemeriksaan, termasuk hari pergantian, persen KKH/KKV, selisih beda tinggi, dan pencocokan 28 kelompok KK 2025 tanpa data pribadi; ikut `tests/uji_kk_db.sh` = 433),
+`tests/uji_ui_kk_monitoring.py` (137) dan `tests/uji_ui_kk.py` (104), masing-masing setelah `db_semua.sh`; regresi UI PRGG (98), PRGG rekap dosen (41), KP (102).
 
 ## SIPINTAS KK — Tim polut di Shift 1 (28 Des 2026)
 

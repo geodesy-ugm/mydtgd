@@ -116,7 +116,7 @@ select pg_temp.cek((select string_agg((x ->> 'tanggal')::date - :'h'::date || ':
                    = '-6:11.11 -5:91.67', 'dosen Shift 1 mengisi kelompoknya pada dua tanggal Shift 1; riwayat per tanggal tersimpan');
 select pg_temp.cek(:'d'::jsonb -> 'kerangka' -> 1 ->> 'oleh' = :'kd1' and :'d'::jsonb -> 'kerangka' -> 1 ->> 'catatan' = 'KKV cabang menyusul'
                and (:'d'::jsonb -> 'kerangka' -> 1 ->> 'fs_ok')::boolean and (:'d'::jsonb -> 'kerangka' -> 1 ->> 'fl_ok')::boolean and (:'d'::jsonb -> 'kerangka' -> 1 ->> 'dh_ok')::boolean
-               and (:'d'::jsonb -> 'kerangka' -> 1 ->> 'dh_rerata')::numeric = 9 and (:'d'::jsonb -> 'kerangka' -> 1 ->> 'persen_kkv')::numeric = 75,
+               and (:'d'::jsonb -> 'kerangka' -> 1 ->> 'dh_selisih')::numeric = 2 and (:'d'::jsonb -> 'kerangka' -> 1 ->> 'persen_kkv')::numeric = 75,
    'pengisi (kode dosen), catatan, dan hitungan otomatis; fs negatif dibandingkan nilai mutlaknya');
 select pg_temp.tolak_isi(:'d1', :'k3', 'kerangka', :'h'::date - 5, '{"titik_poligon":9}', '42501', 'dosen Shift 1 kelompok 1-2 mengisi kelompok 3 di Shift 1');
 select pg_temp.tolak_isi(:'d1', :'k1', 'kerangka', :'h'::date - 1, '{"titik_poligon":9}', '42501', 'dosen Shift 1 mengisi kelompok bimbingannya pada tanggal Shift 2');
@@ -184,21 +184,39 @@ select pg_temp.cek(pg_temp.persen(:'per', :'k3', :'h'::date - 6, :'penuh'::jsonb
 select pg_temp.cek(pg_temp.persen(:'per', :'k3', :'h'::date - 6, :'penuh'::jsonb || '{"fl":10001}') = '75 50 62.5', 'persen: linier memenuhi = +25% di KKH');
 select pg_temp.cek(pg_temp.persen(:'per', :'k3', :'h'::date - 6, :'penuh'::jsonb || '{"dh_pergi":5,"dh_pulang":-7,"dh_toleransi":10}') = '50 100 75', 'persen: beda tinggi memenuhi = +50% di KKV, KKH tidak terpengaruh');
 select pg_temp.cek(pg_temp.persen(:'per', :'k3', :'h'::date - 6, :'penuh'::jsonb || '{"fs":-10,"fs_toleransi":28.28,"fl":12000,"dh_pergi":5,"dh_pulang":-7,"dh_toleransi":10}') = '100 100 100', 'persen: semua titik terukur dan semua hitungan memenuhi = 100%');
-select pg_temp.cek(pg_temp.persen(:'per', :'k3', :'h'::date - 6, :'penuh'::jsonb || '{"fs":-28.29,"fs_toleransi":28.28,"fl":9999,"dh_pergi":15,"dh_pulang":-7,"dh_toleransi":10}') = '50 50 50', 'persen: hitungan ada tetapi tidak memenuhi = sama dengan belum dihitung');
-select pg_temp.cek(pg_temp.persen(:'per', :'k3', :'h'::date - 6, :'penuh'::jsonb || '{"fs":28,"fs_toleransi":28,"fl":10000,"dh_pergi":10,"dh_pulang":-10,"dh_toleransi":10}') = '50 50 50', 'persen: tepat sama dengan batas toleransi = tidak memenuhi (batasnya kurang dari / lebih dari)');
+select pg_temp.cek(pg_temp.persen(:'per', :'k3', :'h'::date - 6, :'penuh'::jsonb || '{"fs":-28.29,"fs_toleransi":28.28,"fl":9999,"dh_pergi":15,"dh_pulang":-4,"dh_toleransi":10}') = '50 50 50', 'persen: hitungan ada tetapi tidak memenuhi = sama dengan belum dihitung');
+select pg_temp.cek(pg_temp.persen(:'per', :'k3', :'h'::date - 6, :'penuh'::jsonb || '{"fs":28,"fs_toleransi":28,"fl":10000}') = '50 50 50', 'persen: sudut dan linier tepat sama dengan batasnya = tidak memenuhi (|fs| < toleransi, fl > 10.000)');
 select pg_temp.cek(pg_temp.persen(:'per', :'k3', :'h'::date - 6, :'penuh'::jsonb || '{"fs":1,"dh_pergi":1,"dh_toleransi":10}') = '50 50 50', 'persen: fs tanpa toleransi dan beda tinggi tanpa arah pulang belum terhitung');
 select pg_temp.cek(pg_temp.persen(:'per', :'k3', :'h'::date - 6, :'penuh'::jsonb || '{"dh_pergi":5,"dh_pulang":-7}') = '50 50 50', 'persen: beda tinggi tanpa 12 mm akar D belum terhitung');
 select pg_temp.cek(pg_temp.persen(:'per', :'k3', :'h'::date - 6, '{"titik_poligon":8,"titik_cabang":4,"kkh_poligon":8,"kkh_cabang":3,"kkv_poligon":7,"kkv_cabang":4,"fs":-10,"fs_toleransi":28.28,"fl":12000,"dh_pergi":5,"dh_pulang":-7,"dh_toleransi":10}')
                    = '93.75 96.88 95.32', 'persen: hitungan memenuhi tetapi satu titik belum terukur = belum 100%');
 select pg_temp.cek(pg_temp.persen(:'per', :'k3', :'h'::date - 6, '{"titik_poligon":6,"titik_cabang":0,"kkh_poligon":6,"kkv_poligon":3,"fs":2,"fs_toleransi":24,"fl":20000}') = '100 25 62.5', 'persen: tanpa titik cabang, 100% cukup dari titik poligon dan hitungannya');
+-- KKV: yang dibandingkan dengan 12 mm akar D adalah SELISIH pergi + pulang, bukan reratanya (dikoreksi Calvin, 31 Des 2026).
+-- Diukur bolak-balik, jumlahnya seharusnya 0; sisanya kesalahan ukur dan tidak boleh LEBIH dari 12 mm akar D (D dalam km).
+create or replace function pg_temp.kkv(k uuid, t date, pergi numeric, pulang numeric, tol numeric) returns text language plpgsql as $$
+declare x jsonb;
+begin
+  perform sipintas.kk_simpan_progres(k, 'kerangka', t, jsonb_build_object('titik_poligon', 8, 'dh_pergi', pergi, 'dh_pulang', pulang, 'dh_toleransi', tol));
+  select z into x from jsonb_array_elements(sipintas.kk_monitoring_kelompok(k) -> 'kerangka') z where z ->> 'tanggal' = t::text;
+  return concat_ws(' ', coalesce(trim_scale((x ->> 'dh_selisih')::numeric)::text, '-'), case x ->> 'dh_ok' when 'true' then 'memenuhi' when 'false' then 'tidak' else 'belum' end);
+end $$;
+select pg_temp.cek(pg_temp.kkv(:'k3', :'h'::date - 6, 1234, -1236, 10) = '-2 memenuhi' and pg_temp.kkv(:'k3', :'h'::date - 6, -1236, 1234, 10) = '-2 memenuhi',
+   'KKV: beda tinggi 1.234 mm dan -1.236 mm selisihnya -2 mm = memenuhi (reratanya 1.235 mm)');
+select pg_temp.cek(pg_temp.kkv(:'k3', :'h'::date - 6, 1250, -1238, 10) = '12 tidak' and pg_temp.kkv(:'k3', :'h'::date - 6, 1238, -1250, 10) = '-12 tidak',
+   'KKV: selisih 12 mm atau -12 mm dengan batas 10 mm = tidak memenuhi (nilai mutlak)');
+select pg_temp.cek(pg_temp.kkv(:'k3', :'h'::date - 6, 1234, 1236, 10) = '2470 tidak', 'KKV: tanda pulang keliru (sama dengan pergi) tidak lagi lolos');
+select pg_temp.cek(pg_temp.kkv(:'k3', :'h'::date - 6, 3, 5, 8) = '8 memenuhi' and pg_temp.kkv(:'k3', :'h'::date - 6, -3, -5, 8) = '-8 memenuhi' and pg_temp.kkv(:'k3', :'h'::date - 6, 3.001, 5, 8) = '8.001 tidak',
+   'KKV: selisih tepat 12 mm akar D masih memenuhi (tidak boleh LEBIH dari), lewat 0,001 mm tidak');
+select pg_temp.cek(pg_temp.kkv(:'k3', :'h'::date - 6, 1234, null, 10) = '- belum' and pg_temp.kkv(:'k3', :'h'::date - 6, 1234, -1236, null) = '-2 belum',
+   'KKV: tanpa arah pulang atau tanpa 12 mm akar D = belum dihitung');
 -- semua kombinasi titik x hitungan: 100% hanya bila semuanya lengkap dan memenuhi, dan tidak pernah di luar 0-100
 reset role;
 insert into sipintas.kk_kerangka (kelompok_id, tanggal, titik_poligon, titik_cabang, kkh_poligon, kkh_cabang, fs, fs_toleransi, fl, kkv_poligon, kkv_cabang, dh_pergi, dh_pulang, dh_toleransi)
-  select :'k4', date '2000-01-01' + (row_number() over ())::int, 8, 4, p, c, s, 28, l, p, c, d, -d, 10
-    from (values (0), (7), (8)) a(p), (values (null), (3), (4)) b(c), (values (null), (27.999), (28), (-27.999), (-40)) e(s), (values (null), (9999.99), (10000), (10000.01)) f(l), (values (null), (9.999), (10), (-9.999)) g(d);
+  select :'k4', date '2000-01-01' + (row_number() over ())::int, 8, 4, p, c, s, 28, l, p, c, d, -100, 10
+    from (values (0), (7), (8)) a(p), (values (null), (3), (4)) b(c), (values (null), (27.999), (28), (-27.999), (-40)) e(s), (values (null), (9999.99), (10000), (10000.01)) f(l), (values (null), (110), (110.001), (90)) g(d);
 select pg_temp.cek((select count(*) = 720 and bool_and((persen_kkh = 100) = (kkh_poligon = 8 and kkh_cabang is not distinct from 4 and fs_ok is true and fl_ok is true))
                          and bool_and((persen_kkv = 100) = (kkv_poligon = 8 and kkv_cabang is not distinct from 4 and dh_ok is true))
-                         and min(least(persen_kkh, persen_kkv)) = 0 and max(greatest(persen_kkh, persen_kkv)) = 100 and count(*) filter (where persen_kkh = 100) = 8
+                         and min(least(persen_kkh, persen_kkv)) = 0 and max(greatest(persen_kkh, persen_kkv)) = 100 and count(*) filter (where persen_kkh = 100) = 8 and count(*) filter (where persen_kkv = 100) = 40
                       from sipintas.kk_kerangka where kelompok_id = :'k4' and tanggal < '2010-01-01'), 'persen: di 720 kombinasi, 100% hanya bila semua titik terukur dan statusnya Memenuhi semua');
 rollback to savepoint persen;
 set local role authenticated;
@@ -380,36 +398,36 @@ select pg_temp.harus_gagal(format('select sipintas.kk_simpan_presensi(%L, %L, %L
 reset role;
 
 -- ---------- 9. Rumus dicocokkan dengan spreadsheet KK 2025 (28 kelompok) ----------
-create temp table kk25 (no int, u int, v int, w int, y int, fs numeric, tol numeric, fl numeric, ag int, ai int, pergi numeric, pulang numeric, tol12 numeric, aa numeric, ak numeric, an numeric);
+create temp table kk25 (no int, u int, v int, w int, y int, fs numeric, tol numeric, fl numeric, ag int, ai int, pergi numeric, pulang numeric, tol12 numeric, aa numeric, ak numeric);
 insert into kk25 values
-  (1, 9, 3, 9, 2, 26.25, 30, 49326, 9, 0, 10, -8, 10.1, 0.833333, 0.5, 9),
-  (2, 7, 4, 7, 2, 13.25, 26.45, 11015, 4, 0, -2, 6, 11.7, 0.75, 0.285714, -4),
-  (3, 6, 6, 6, 6, 8.75, 9.79, 19150, 6, 6, 3, 5, 8, 1, 1, 4),
-  (4, 6, 4, 6, 4, 23.5, 24.49, 52900, 6, 4, 6, -6, 9, 1, 1, 6),
-  (5, 6, 1, 6, 1, 14, 24.49, 25514, 6, 1, 2, 0, 8.34, 1, 1, 1),
-  (6, 7, 1, 7, 1, 0.25, 26.46, 41900, 7, 1, 3, 1.5, 10, 1, 1, 2.25),
-  (7, 8, 3, 8, 0, 13.25, 28.28, 25000, 8, 0, -3.25, 8, 9, 0.5, 0.5, -5.625),
-  (8, 6, 4, 6, 2, 2, 24.494, 18469, 6, 0, -5, 5, 5.7, 0.75, 0.5, 5),
-  (9, 6, 0, 6, 0, 1.55, 9.7, 59058, 6, 0, -6, 0, 7.94, 1, 1, -3),
-  (10, 8, 3, 8, 2, 2.5, 28, 42298, 8, 2, 4, -1, 10.7, 0.833333, 0.833333, 2.5),
-  (11, 8, 3, 8, 1, 27.5, 28.08, 28000, 8, 0, 7, 2, 9.8, 0.666667, 0.5, 2.5),
-  (12, 8, 4, 8, 0, 10.75, 28, 45000, 8, 0, 1, -2, 9.7, 0.5, 0.5, 1.5),
-  (13, 9, 5, 9, 4, 3.75, 30, 52433, 9, 3, -4.5, 5, 9.18, 0.9, 0.8, 4.75),
-  (14, 9, 5, 9, 5, 25, 30, 66691, 9, 5, -2, 1, 7, 1, 1, -1.5),
-  (15, 8, 3, 8, 2, 9.5, 28, 21857.34, 8, 0, -9, 8.25, 10, 0.833333, 0.5, -8.625),
-  (16, 7, 3, 7, 3, 12.75, 26, 13000, 7, 3, 2, -6, 9.18, 1, 1, 4),
-  (17, 8, 4, 0, 0, 21.25, 28.28, 16850, 8, 0, -5, 2, 10.2, 0, 0.5, -3.5),
-  (18, 7, 3, 7, 3, 19, 26, 12000, 7, 3, 4, -7, 9, 1, 1, 5.5),
-  (19, 8, 4, 8, 0, 16.25, 28, 13000, 8, 0, -7, 3, 9.9, 0.5, 0.5, 5),
-  (20, 8, 4, 8, 4, 10, 28, 28000, 8, 4, 7, -3, 10.4, 1, 1, 5),
-  (21, 8, 6, 8, 6, 14.85, 28.285, 21777.4892, 8, 3, -2, 2, 9.3, 1, 0.75, -2),
-  (22, 8, 5, 8, 5, 11, 28.285, 21500, 4, 0, 3.5, -1.5, 9.4, 1, 0.25, 2.5),
-  (23, 6, 4, 6, 4, 5.38, 9.79, 22630, 6, 0, 1, 3, 8, 1, 0.5, 2),
-  (24, 7, 4, 7, 4, 8.5, 10, 10290, 6, 0, 1, -3.5, 9, 1, 0.428571, 2.5),
-  (25, 6, 2, 6, 2, 20.5, 24.49, 23400, 6, 2, 6.59, -6.56, 7.6, 1, 1, 6.575),
-  (26, 5, 0, 5, 0, 1.25, 22, 21000, 5, 0, 5, -2, 10.5, 1, 1, 3.5),
-  (27, 9, 4, 9, 0, 10.25, 30, 17000, 9, 0, -1, 1, 7.9, 0.5, 0.5, -1),
-  (28, 7, 1, 7, 1, 9, 26, 49000, 7, 1, -8, 5, 8.8, 1, 1, -6.5);
+  (1, 9, 3, 9, 2, 26.25, 30, 49326, 9, 0, 10, -8, 10.1, 0.833333, 0.5),
+  (2, 7, 4, 7, 2, 13.25, 26.45, 11015, 4, 0, -2, 6, 11.7, 0.75, 0.285714),
+  (3, 6, 6, 6, 6, 8.75, 9.79, 19150, 6, 6, 3, 5, 8, 1, 1),
+  (4, 6, 4, 6, 4, 23.5, 24.49, 52900, 6, 4, 6, -6, 9, 1, 1),
+  (5, 6, 1, 6, 1, 14, 24.49, 25514, 6, 1, 2, 0, 8.34, 1, 1),
+  (6, 7, 1, 7, 1, 0.25, 26.46, 41900, 7, 1, 3, 1.5, 10, 1, 1),
+  (7, 8, 3, 8, 0, 13.25, 28.28, 25000, 8, 0, -3.25, 8, 9, 0.5, 0.5),
+  (8, 6, 4, 6, 2, 2, 24.494, 18469, 6, 0, -5, 5, 5.7, 0.75, 0.5),
+  (9, 6, 0, 6, 0, 1.55, 9.7, 59058, 6, 0, -6, 0, 7.94, 1, 1),
+  (10, 8, 3, 8, 2, 2.5, 28, 42298, 8, 2, 4, -1, 10.7, 0.833333, 0.833333),
+  (11, 8, 3, 8, 1, 27.5, 28.08, 28000, 8, 0, 7, 2, 9.8, 0.666667, 0.5),
+  (12, 8, 4, 8, 0, 10.75, 28, 45000, 8, 0, 1, -2, 9.7, 0.5, 0.5),
+  (13, 9, 5, 9, 4, 3.75, 30, 52433, 9, 3, -4.5, 5, 9.18, 0.9, 0.8),
+  (14, 9, 5, 9, 5, 25, 30, 66691, 9, 5, -2, 1, 7, 1, 1),
+  (15, 8, 3, 8, 2, 9.5, 28, 21857.34, 8, 0, -9, 8.25, 10, 0.833333, 0.5),
+  (16, 7, 3, 7, 3, 12.75, 26, 13000, 7, 3, 2, -6, 9.18, 1, 1),
+  (17, 8, 4, 0, 0, 21.25, 28.28, 16850, 8, 0, -5, 2, 10.2, 0, 0.5),
+  (18, 7, 3, 7, 3, 19, 26, 12000, 7, 3, 4, -7, 9, 1, 1),
+  (19, 8, 4, 8, 0, 16.25, 28, 13000, 8, 0, -7, 3, 9.9, 0.5, 0.5),
+  (20, 8, 4, 8, 4, 10, 28, 28000, 8, 4, 7, -3, 10.4, 1, 1),
+  (21, 8, 6, 8, 6, 14.85, 28.285, 21777.4892, 8, 3, -2, 2, 9.3, 1, 0.75),
+  (22, 8, 5, 8, 5, 11, 28.285, 21500, 4, 0, 3.5, -1.5, 9.4, 1, 0.25),
+  (23, 6, 4, 6, 4, 5.38, 9.79, 22630, 6, 0, 1, 3, 8, 1, 0.5),
+  (24, 7, 4, 7, 4, 8.5, 10, 10290, 6, 0, 1, -3.5, 9, 1, 0.428571),
+  (25, 6, 2, 6, 2, 20.5, 24.49, 23400, 6, 2, 6.59, -6.56, 7.6, 1, 1),
+  (26, 5, 0, 5, 0, 1.25, 22, 21000, 5, 0, 5, -2, 10.5, 1, 1),
+  (27, 9, 4, 9, 0, 10.25, 30, 17000, 9, 0, -1, 1, 7.9, 0.5, 0.5),
+  (28, 7, 1, 7, 1, 9, 26, 49000, 7, 1, -8, 5, 8.8, 1, 1);
 grant select on kk25 to authenticated;
 set local role authenticated;
 select pg_temp.sebagai('sigitm@ugm.ac.id');
@@ -421,9 +439,8 @@ create temp table hasil as select x.*, k -> 'kerangka' as r from jsonb_array_ele
 select pg_temp.cek((select count(*) from hasil where abs((r ->> 'persen_kkh')::numeric - (50 * aa + 50)) < 0.01 and abs((r ->> 'persen_kkv')::numeric - (50 * ak + 50)) < 0.01) = 28,
    'KKH dan KKV = separuh kolom AA dan AK + 50 (semua hitungannya memenuhi) di 28 kelompok');
 select pg_temp.cek((select bool_and((r ->> 'fs_ok')::boolean and (r ->> 'fl_ok')::boolean and (r ->> 'dh_ok')::boolean) from hasil), 'status toleransi sudut, linier, dan KKV: Memenuhi di 28 kelompok, sama dengan spreadsheet');
-select pg_temp.cek((select count(*) from hasil where abs(abs((r ->> 'dh_rerata')::numeric) - abs(an)) < 0.01) = 24
-               and (select string_agg(no::text, ',' order by no) from hasil where abs(abs((r ->> 'dh_rerata')::numeric) - abs(an)) >= 0.01) = '3,6,23,24',
-   'beda tinggi rerata = (pergi - pulang) / 2 cocok di 24 kelompok; 3, 6, 23 (tanda sama) dan 24 ditulis manual berbeda');
+select pg_temp.cek((select bool_and((r ->> 'dh_selisih')::numeric = pergi + pulang) and string_agg(no::text, ',') filter (where abs(pergi + pulang) = tol12) = '3' from hasil),
+   'selisih pergi + pulang benar di 28 kelompok; kelompok 3 tepat di batas (3 + 5 = 8 mm) dan tetap Memenuhi');
 reset role;
 
 -- ---------- 10. Periode terkunci, hapus kelompok, audit ----------

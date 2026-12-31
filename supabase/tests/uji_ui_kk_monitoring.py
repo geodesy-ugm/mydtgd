@@ -253,11 +253,20 @@ with sync_playwright() as pw:
     for i, v in ((2, "10"), (3, "2"), (4, "26.25"), (5, "30"), (6, "49.326"), (7, "9"), (8, "0"), (9, "10"), (10, "8"), (11, "10,1")): kotakF.nth(i).fill(v)
     cek("Melebihi jumlah titik poligon (9)" in f.inner_text(), "titik terukur melebihi jumlah titik: ditandai di kotaknya")
     kotakF.nth(2).fill("9"); sama = "bertanda sama" in f.inner_text(); f.locator("button[aria-label='Ganti tanda plus/minus ∆h pulang']").click()
-    cek(sama and "bertanda sama" not in f.inner_text(), "∆h pergi dan pulang bertanda sama (reratanya nyaris nol, selalu Memenuhi): diperingatkan sampai tandanya dibetulkan")
+    cek(sama and "bertanda sama" not in f.inner_text(), "∆h pergi dan pulang bertanda sama sehingga selisihnya melebihi toleransi: diperingatkan sampai tandanya dibetulkan")
     hitungan = lambda: [rapi(x) for x in f.locator(".kk-hitung").all_inner_texts()]
     hit = hitungan()
     cek(hit == ["Pengukuran bobot 50% 83%", "Sudut (|fs| < toleransi) bobot 25% Memenuhi", "Linier (fl > 10.000) bobot 25% Memenuhi", "Progres KKH 92%",
-                "Pengukuran bobot 50% 50%", "∆h rerata = (pergi − pulang) / 2 9 mm", "∆h (|rerata| < 12 mm √D) bobot 50% Memenuhi", "Progres KKV 75%"], f"hitungan langsung (kelompok 1 KK 2025): {hit}")
+                "Pengukuran bobot 50% 50%", "Selisih = ∆h pergi + ∆h pulang 2 mm", "∆h (|selisih| ≤ 12 mm √D) bobot 50% Memenuhi", "Progres KKV 75%"], f"hitungan langsung (kelompok 1 KK 2025): {hit}")
+    # KKV: selisih pergi + pulang (bukan reratanya) tidak boleh lebih dari 12 mm √D (dikoreksi 31 Des 2026)
+    kkv = lambda: [x for x in hitungan() if x.startswith(("Selisih", "∆h ("))]; aturan = "∆h (|selisih| ≤ 12 mm √D) bobot 50% "; hasilK = []
+    for pergi, pulang, tol in (("1234", "-1236", "10"), ("1250", "-1238", "10"), ("1234", "1236", "10"), ("3", "5", "8"), ("3,1", "5", "8,1"), ("3,2", "5", "8,1"), ("1234", "", "10"), ("1234", "-1236", "")):
+        kotakF.nth(9).fill(pergi); kotakF.nth(10).fill(pulang); kotakF.nth(11).fill(tol); x = kkv(); hasilK.append((x[0].replace("Selisih = ∆h pergi + ∆h pulang ", ""), x[1].replace(aturan, ""), "bertanda sama" in f.inner_text()))
+    cek(hasilK == [("-2 mm", "Memenuhi", False), ("12 mm", "Tidak memenuhi", False), ("2.470 mm", "Tidak memenuhi", True), ("8 mm", "Memenuhi", False), ("8,1 mm", "Memenuhi", False), ("8,2 mm", "Tidak memenuhi", True),
+                   ("—", "Belum dihitung", False), ("-2 mm", "Belum dihitung", False)], f"KKV memakai selisih pergi + pulang, tepat di batas masih memenuhi, tanda sama hanya diperingatkan bila tidak memenuhi: {hasilK}")
+    kotakF.nth(9).fill("1,234"); meter = rapi(f.inner_text()); kotakF.nth(9).fill("1234"); mm = rapi(f.inner_text())
+    cek("1,234 m ditulis 1234" in meter and "ditulis 1234" not in mm and "D dalam km" in mm, "isian ∆h yang tampak dalam meter diingatkan memakai mm; toleransi diberi keterangan D dalam km")
+    for i, v in ((9, "10"), (10, "-8"), (11, "10,1")): kotakF.nth(i).fill(v)
     kotakF.nth(4).fill("-31")
     cek("Sudut (|fs| < toleransi) bobot 25% Tidak memenuhi" in hitungan() and "Progres KKH 67%" in hitungan(), "fs −31″ dengan toleransi 30″: Tidak memenuhi (nilai mutlak), dan progres KKH turun ke 67%")
     # persen 100% hanya bila semua titik terukur DAN hitungannya memenuhi (Pak RMY, 30 Des 2026)
@@ -278,9 +287,9 @@ with sync_playwright() as pw:
     cek(not lewat, f"ponsel 390, 360, dan 320 px: isi formulir kerangka tidak melewati bingkainya {lewat[:4]}")
     c.click("[data-kerja='kerangka'] button[type=submit]"); toast(c); c.wait_for_timeout(300)
     t = teks(c, "[data-kerja='kerangka']")
-    cek(all(x in t for x in ("Titik poligon 9/9 · cabang 2/3", "26,25″ / 30″", "1 : 49.326", "10 mm dan -8 mm", "9 mm / 10,1 mm")) and kartu(c, "kerangka").locator(".kk-hasil .badge.ok").count() == 3, "ringkasan kerangka setelah disimpan")
-    r = db("select persen_kkh, persen_kkv, dh_rerata, fl from sipintas.kk_kerangka where kelompok_id = %s", kel[1])[0]
-    cek([float(x) for x in r] == [91.67, 75.0, 9.0, 49326.0], "nilai di database sama dengan pratinjau formulir")
+    cek(all(x in t for x in ("Titik poligon 9/9 · cabang 2/3", "26,25″ / 30″", "1 : 49.326", "10 mm dan -8 mm", "Selisih pergi + pulang, maksimal 12 mm √D", "2 mm / 10,1 mm")) and "rerata" not in t.lower() and kartu(c, "kerangka").locator(".kk-hasil .badge.ok").count() == 3, "ringkasan kerangka setelah disimpan")
+    r = db("select persen_kkh, persen_kkv, dh_selisih, fl from sipintas.kk_kerangka where kelompok_id = %s", kel[1])[0]
+    cek([float(x) for x in r] == [91.67, 75.0, 2.0, 49326.0], "nilai di database sama dengan pratinjau formulir")
     cek([rapi(x) for x in kartu(c, "kerangka").locator(".kk-blok .split").all_inner_texts()] == ["Horizontal (KKH) 92%", "Vertikal (KKV) 75%"]
         and "KKH: 50% titik terukur, 25% sudut, 25% linier. KKV: 50% titik terukur, 50% ∆h." in t, "halaman kelompok: persen KKH dan KKV memuat hitungannya, dengan keterangan bobot")
 
@@ -395,7 +404,7 @@ with sync_playwright() as pw:
     buka(g, "/monitoring")
     with g.expect_download() as dl: g.click("button:has-text('Unduh CSV')")
     rows = list(csv.DictReader(io.StringIO(open(dl.value.path(), encoding="utf-8-sig").read())))
-    cek(len(rows) == 6 and rows[0]["% KKH"] == "91.67" and rows[0]["% KKV"] == "75" and rows[0]["KKV"] == "Memenuhi" and rows[1]["% plotting"] == "27.78" and rows[1]["Kelompok penguji"] == "5" and rows[1]["Planimetris: %"] == "80", "CSV progres: satu baris per kelompok, seluruh kolom")
+    cek(len(rows) == 6 and rows[0]["% KKH"] == "91.67" and rows[0]["% KKV"] == "75" and rows[0]["Selisih pergi + pulang (mm)"] == "2" and rows[0]["KKV"] == "Memenuhi" and rows[1]["% plotting"] == "27.78" and rows[1]["Kelompok penguji"] == "5" and rows[1]["Planimetris: %"] == "80", "CSV progres: satu baris per kelompok, seluruh kolom")
 
     # ---------- 10. Peta Lokasi → progres kelompok
     buka(g, "/peta"); g.wait_for_selector(".kk-peta-dosen .leaflet-tooltip")
