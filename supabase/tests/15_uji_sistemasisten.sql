@@ -205,13 +205,11 @@ select ok((select jsonb_array_length(t -> 'pekerjaan') = 2 and jsonb_array_lengt
 select set_config('uji.pk_jm', (select p ->> 'id' from jsonb_array_elements(sistemasisten.thl_saya(2026) -> 'pekerjaan') p where p ->> 'nama' = 'Jaminan Mutu DTGD'), false);
 select ok((select p -> 'dosen' -> 0 ->> 'nip' from jsonb_array_elements(sistemasisten.thl_saya(2026) -> 'pekerjaan') p where p ->> 'nama' = 'Jaminan Mutu DTGD') = '198702212024061001',
         'THL menerima NIP ketua tim (untuk tanda tangan laporan)');
-select sistemasisten.simpan_logbook_thl(null, jsonb_build_object('pekerjaan_id', current_setting('uji.pk_jm'), 'tanggal', (now() at time zone 'Asia/Jakarta')::date,
-  'jam_masuk','08:00','jam_pulang','16:30','aktivitas','Menyusun borang'));
-select ok((select (l ->> 'jumlah_jam')::numeric from jsonb_array_elements(sistemasisten.thl_saya() -> 'logbook') l where l ->> 'aktivitas' = 'Menyusun borang') = 8.5, 'logbook THL: jumlah jam dihitung database');
-select harus_gagal(format($$select sistemasisten.simpan_logbook_thl(null, jsonb_build_object('pekerjaan_id', %L, 'tanggal', '2026-03-01', 'jam_masuk','08:00','jam_pulang','09:00','aktivitas','x'))$$,
-                   uji_pk('Media DTGD')), 'tidak terdaftar');
-select harus_gagal(format($$select sistemasisten.simpan_logbook_thl(null, jsonb_build_object('pekerjaan_id', %L, 'tanggal', '2026-03-01', 'jam_masuk','10:00','jam_pulang','09:00','aktivitas','x'))$$,
-                   current_setting('uji.pk_jm')), 'Jam pulang');
+-- Sejak 20261231001000 logbook THL hanya terbentuk lewat presensi datang/pulang (uji lengkap: 15d_uji_sistemasisten_presensi.sql).
+select harus_gagal(format($$select sistemasisten.simpan_logbook_thl(null, jsonb_build_object('pekerjaan_id', %L, 'tanggal', (now() at time zone 'Asia/Jakarta')::date, 'jam_masuk','08:00','jam_pulang','16:30','aktivitas','Menyusun borang'))$$,
+                   current_setting('uji.pk_jm')), 'lewat presensi');
+select harus_gagal(format($$select sistemasisten.simpan_logbook_thl(null, jsonb_build_object('pekerjaan_id', %L, 'tanggal', '2026-03-01', 'jam_masuk','08:00','jam_pulang','09:00','aktivitas','Isi mundur'))$$,
+                   current_setting('uji.pk_jm')), 'lewat presensi');
 select harus_gagal('select sistemasisten.thl_monitor()', 'Monitor THL hanya');
 select harus_gagal('select sistemasisten.media_data()', 'Tracker Media hanya');
 call sebagai('cecep.pratama@ugm.ac.id');

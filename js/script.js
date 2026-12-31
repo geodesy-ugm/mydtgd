@@ -1170,7 +1170,7 @@
         const jam = Number(x.jam_minggu_ini || 0).toLocaleString("id-ID", { maximumFractionDigits: 1 });
         calon.push(x.logbook_hari_ini
           ? { tone: "ok", grafik: minggu, href: `${base}#/thl`, cta: "Buka logbook THL", judul: "Logbook THL hari ini sudah diisi", detail: `${jam} jam kerja minggu ini` }
-          : { tone: "warn", grafik: minggu, href: `${base}#/thl`, cta: "Isi logbook", judul: "Isi logbook THL hari ini", detail: `${jam} jam tercatat minggu ini` });
+          : { tone: "warn", grafik: minggu, href: `${base}#/thl`, cta: "Buka presensi", judul: "Lengkapi presensi THL hari ini", detail: `Presensi datang, lalu pulang sambil mengisi logbook · ${jam} jam minggu ini` });
       }
       if (!calon.length) calon.push({ tone: "info", href: `${base}#/`, cta: "Buka Sistem Asisten",
         grafik: grafikDonut([], "–", null), judul: "Tidak ada kelas asisten Anda", detail: per || "Periode asisten belum dibuka." });

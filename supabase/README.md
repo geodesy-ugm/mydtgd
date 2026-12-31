@@ -344,6 +344,12 @@ Desain & keputusan: Project doc `claude/sistemasisten-supabase.md`.
 - `migrations/20261128000100_sistemasisten_disiplin_akhir.sql` — aturan pemeriksa dilonggarkan (masukan Sekprodi S1): menumpuk di tengah
   semester hanya catatan; pelanggaran utama = log susulan di akhir semester (2 minggu kuliah terakhir & sesudahnya); minggu UTS {8,9}
   tidak dihitung; ukuran baru *tertib tiap pekan*. Pengaturan `minggu_uts`, `minggu_akhir` di Kelola.
+- `migrations/20261231001000_sistemasisten_presensi_thl.sql` — **presensi datang/pulang THL berbasis lokasi** (permintaan Sekprodi S1). Jam =
+  waktu server; lokasi (GPS browser) diperiksa di `private.sa_cek_lokasi` terhadap titik/radius `pengaturan.presensi_*`. Logbook THL terbentuk
+  saat presensi pulang, jadi tidak bisa diketik manual atau diisi mundur; koreksi hanya pemantau THL (`koreksi_presensi`, wajib alasan).
+  `thl_presensi` menyimpan jarak & akurasi, bukan koordinat. Asisten/tutor tidak berubah. Syarat: situs HTTPS dan server **tidak** mengirim
+  `Permissions-Policy: geolocation=()`. Uji: `tests/15d_uji_sistemasisten_presensi.sql` (DB baru, 90 pemeriksaan), UI 139 pemeriksaan (GPS tiruan).
+- `sistemasisten/js/asisten.js` disunting langsung (tidak lagi dirakit dari potongan). Setiap mengubah JS/CSS, naikkan `?v=` di `sistemasisten/index.html`.
 
 ## SIPORTO (23 Nov 2026)
 

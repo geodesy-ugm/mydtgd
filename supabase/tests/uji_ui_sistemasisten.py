@@ -1,8 +1,9 @@
 """Uji UI Sistem Asisten v2 (Chrome headless) terhadap emulator PostgREST lokal + DB uji (tests/db_sistemasisten.sh).
 Alur: superadmin (beranda, menu, buka pendaftaran) → dosen (ajukan kelas) → mahasiswa (daftar, status, aturan maks MK)
 → dosen pengampu (terima) → asisten (logbook hari ini, tolak backdate, laporan .docx) → dosen (catatan + reviu)
-→ admin nuri (tutup periode, tolak otomatis) → mahasiswa tertolak (SweetAlert + kembali ke portal) → THL (logbook, laporan)
-→ pemantau (Monitor THL, Tracker Media: catat pesanan) → tim media (ambil & unggah desain, pagination rincian) → tanpa akses
+→ admin nuri (tutup periode, tolak otomatis) → mahasiswa tertolak (SweetAlert + kembali ke portal)
+→ THL (presensi datang/pulang dengan GPS tiruan: ditolak izin/luar area/kurang akurat, diterima di area; laporan)
+→ pemantau (Monitor THL: presensi harian, koreksi, catat manual, area, CSV; Tracker Media: catat pesanan) → tim media (ambil & unggah desain, pagination rincian) → tanpa akses
 → tautan lama dashboard.html → ponsel → Dashboard Eksekutif (pejabat, data rekaan data_sistemasisten/eksekutif_uji.sql).
 Jalankan: tests/uji_ui_sistemasisten.sh
 """
@@ -35,8 +36,17 @@ def sesi(email, nama):
 def lokal(url): return url.startswith("http://localhost") or url.startswith("data:") or url.startswith("blob:")
 
 
-def page_as(browser, email, nama, w=1366, h=900):
-    ctx = browser.new_context(viewport={"width": w, "height": h}, accept_downloads=True)
+TITIK = (-7.7640957, 110.3726583)   # titik presensi bawaan
+
+
+def lok(utara_m, akurasi=15):
+    """GPS tiruan: sekian meter di utara titik presensi."""
+    return {"latitude": TITIK[0] + utara_m / 111195.08, "longitude": TITIK[1], "accuracy": akurasi}
+
+
+def page_as(browser, email, nama, w=1366, h=900, gps=None):
+    ctx = browser.new_context(viewport={"width": w, "height": h}, accept_downloads=True,
+                              **({"geolocation": gps, "permissions": ["geolocation"]} if gps else {}))
     if email:
         ctx.add_init_script("try { localStorage.setItem('mydtgd.sb.session', %s); } catch (_) {}" % json.dumps(json.dumps(sesi(email, nama))))
     ctx.route("**/*", lambda r: r.continue_() if lokal(r.request.url) else r.abort())
@@ -149,9 +159,12 @@ with sync_playwright() as pw:
         cek("pratinjau" in toast(p).lower(), "pratinjau asisten: aksi tulis tidak dikirim")
         # pratinjau THL
         p.locator("#userTrigger").click(); p.locator("#btnLihatThl").click(); ready(p)
-        cek(nav(p) == ["Beranda", "Logbook THL"], f"pratinjau THL: menu {nav(p)}")
+        cek(nav(p) == ["Beranda", "Presensi THL"], f"pratinjau THL: menu {nav(p)}")
         go(p, "#/thl")
         cek(p.locator("h3", has_text="Pekerjaan Contoh").count() == 1, "pratinjau THL: pekerjaan & logbook contoh")
+        cek("Sedang hadir" in p.locator(".presensi").inner_text() and "2 jam 12 menit" in p.locator(".presensi").inner_text(), "pratinjau THL: contoh sesi hadir")
+        p.locator("#preAktivitas").fill("Mencoba tombol pratinjau"); p.get_by_role("button", name="Presensi pulang").click()
+        cek("pratinjau" in toast(p).lower(), "pratinjau THL: presensi tidak dikirim")
         shot(p, "03c_pratinjau_thl")
         p.locator("#btnModeKembali").click(); ready(p)
         cek("Kelola" in " ".join(nav(p)), "kembali ke tampilan admin")
@@ -301,16 +314,81 @@ with sync_playwright() as pw:
         p.context.close()
 
         # ------------------------------------------------ THL
-        p = page_as(browser, "krishna.dut2002@mail.ugm.ac.id", "Krishna Duta Wibisono")
-        p.goto(BASE + "#/thl?b=2026-02"); ready(p)
-        cek("Logbook THL" in nav(p) and "Tracker Media" not in nav(p), "THL non-media: menu Logbook THL saja")
-        kartu = p.locator("article.card", has_text="Jaminan Mutu DTGD")
-        kartu.get_by_role("button", name="Logbook").click()
-        isi_besar(p, "Pekerjaan / aktivitas yang dilakukan", "Menyusun laporan akreditasi", "textarea")
-        p.locator("#dialogBesar .dlg-foot .btn-primary").click()
-        cek("tersimpan" in toast(p), "THL menyimpan logbook")
+        # izin lokasi ditolak browser → petunjuk, tidak ada yang tercatat
+        duta = "krishna.dut2002@mail.ugm.ac.id"
+        p = page_as(browser, duta, "Krishna Duta Wibisono")
+        p.goto(BASE); ready(p)
+        cek(p.locator(".hero .btn-gold").inner_text().strip() == "Presensi THL", "beranda THL: tombol utama Presensi THL")
+        go(p, "#/thl")
+        cek("Presensi THL" in nav(p) and "Tracker Media" not in nav(p), "THL non-media: menu Presensi THL saja")
+        pre = p.locator(".presensi")
+        jam_db = db("select to_char(now() at time zone 'Asia/Jakarta', 'HH24:MI'), to_char((now() - interval '20 seconds') at time zone 'Asia/Jakarta', 'HH24:MI')")[0]
+        cek("Belum presensi" in pre.inner_text() and any(j in pre.locator(".pre-jam").inner_text() for j in jam_db), "kartu presensi: belum presensi + jam server WIB")
+        cek("radius 150 m" in pre.inner_text() and "yang disimpan hanya jaraknya" in pre.inner_text(), "THL diberi tahu syarat & penggunaan lokasi")
+        cek(p.locator("input[type=time], input[type=date]").count() == 0 and p.get_by_role("button", name="Logbook", exact=True).count() == 0, "THL tidak punya isian tanggal/jam manual")
+        pre.get_by_role("button", name="Presensi datang").click()
+        p.wait_for_selector(".swal2-popup", timeout=15000)
+        cek("Izinkan akses lokasi" in p.locator(".swal2-title").inner_text() and "izinkan Lokasi" in p.locator(".swal2-html-container").inner_text(), "izin lokasi ditolak: petunjuk mengizinkan")
+        shot(p, "13a_izin_ditolak", False); swal_ok(p)
+        cek(db("select count(*) from sistemasisten.thl_presensi")[0][0] == 0, "izin ditolak: tidak ada presensi tercatat")
+        p.context.close()
+
+        # GPS tiruan: di luar area → kurang akurat → di area
+        p = page_as(browser, duta, "Krishna Duta Wibisono", gps=lok(3200))
+        p.goto(BASE + "#/thl"); ready(p)
+        pre = p.locator(".presensi")
+        cek(pre.locator("#prePekerjaan option").count() == 2, "THL dengan 2 pekerjaan memilih pekerjaannya")
+        pre.locator("#prePekerjaan").select_option(label="Jaminan Mutu DTGD")
+        pre.get_by_role("button", name="Presensi datang").click()
+        p.wait_for_selector(".swal2-popup", timeout=15000)
+        cek("di luar area" in p.locator(".swal2-title").inner_text() and "3,2 km dari Departemen Teknik Geodesi" in p.locator(".swal2-html-container").inner_text(), "di luar kampus: ditolak + jaraknya")
+        shot(p, "13b_luar_area", False); swal_ok(p)
+        p.context.set_geolocation(lok(10, 1400))
+        pre.get_by_role("button", name="Presensi datang").click()
+        p.wait_for_selector(".swal2-popup", timeout=20000)
+        cek("kurang akurat" in p.locator(".swal2-title").inner_text() and "1,4 km" in p.locator(".swal2-html-container").inner_text(), "akurasi buruk: ditolak + petunjuk")
+        swal_ok(p)
+        cek(db("select count(*) from sistemasisten.thl_presensi")[0][0] == 0, "percobaan yang ditolak tidak tersimpan")
+        p.context.set_geolocation(lok(40))
+        pre.get_by_role("button", name="Presensi datang").click()
+        t = toast(p); jam = db("select to_char(masuk_at at time zone 'Asia/Jakarta', 'HH24:MI'), masuk_jarak, masuk_area from sistemasisten.thl_presensi")
+        cek(len(jam) == 1 and f"pukul {jam[0][0]}" in t and jam[0][1] == 40 and jam[0][2] == "di_area", f"di area: {t} (jarak 40 m)")
         ready(p)
-        p.locator(".filters select").first.select_option("2026-02"); p.wait_for_timeout(300)
+        cek("Sedang hadir" in pre.inner_text() and "baru saja" in pre.inner_text(), "kartu berubah menjadi sedang hadir")
+        pre.get_by_role("button", name="Presensi pulang").click()
+        cek("aktivitas" in toast(p), "pulang tanpa aktivitas: diminta mengisi dulu")
+        p.locator("#preAktivitas").fill("Menyusun laporan akreditasi\nRapat koordinasi")
+        shot(p, "13c_sedang_hadir")
+        db("""update sistemasisten.thl_presensi set masuk_at = greatest(masuk_at - interval '3 hours 5 minutes', tanggal::timestamp at time zone 'Asia/Jakarta')""")
+        p.reload(); ready(p)
+        cek(p.locator("#preAktivitas").input_value() == "Menyusun laporan akreditasi\nRapat koordinasi", "isian aktivitas tidak hilang saat halaman dimuat ulang")
+        cek("jam" in pre.locator(".pre-status").inner_text(), "lama hadir dihitung dari jam server")
+        p.context.set_geolocation(lok(900))
+        pre.get_by_role("button", name="Presensi pulang").click(); p.wait_for_selector(".swal2-popup", timeout=15000)
+        cek("900 m" in p.locator(".swal2-html-container").inner_text(), "presensi pulang di luar area: ditolak"); swal_ok(p)
+        cek(p.locator("#preAktivitas").input_value() != "", "isian tetap ada setelah ditolak")
+        p.context.set_geolocation(lok(-25))
+        pre.get_by_role("button", name="Presensi pulang").click()
+        t = toast(p); log = db("select to_char(jam_pulang, 'HH24:MI'), jumlah_jam, sumber, aktivitas from sistemasisten.thl_logbook where sumber = 'presensi'")
+        cek(len(log) == 1 and f"pukul {log[0][0]}" in t and log[0][3] == "Menyusun laporan akreditasi\nRapat koordinasi", f"pulang: {t}")
+        ready(p)
+        cek("Selesai hari ini" in pre.inner_text() and p.get_by_role("button", name="Presensi datang lagi").count() == 1, "kartu: selesai hari ini, bisa datang lagi")
+        cek(p.evaluate("localStorage.getItem('sa-thl-draf')") is None, "draf aktivitas dibersihkan setelah pulang")
+        kartu = p.locator("article.card", has_text="Jaminan Mutu DTGD")
+        kartu.get_by_role("button", name="Perbaiki aktivitas").click()
+        isi_besar(p, "Aktivitas", "Menyusun laporan akreditasi (final)", "textarea")
+        p.locator("#dialogBesar .dlg-foot .btn-primary").click()
+        cek("tersimpan" in toast(p) and db("select aktivitas from sistemasisten.thl_logbook where sumber = 'presensi'")[0][0].endswith("(final)"), "THL memperbaiki aktivitas hari ini")
+        ready(p)
+        # lupa presensi pulang kemarin
+        db("""insert into sistemasisten.thl_presensi (orang_id, pekerjaan_id, tanggal, masuk_at, masuk_area, masuk_jarak, masuk_akurasi)
+              select o.id, pk.id, h.d, (h.d + time '08:02') at time zone 'Asia/Jakarta', 'di_area', 22, 14 from core.orang o, sistemasisten.thl_pekerjaan pk,
+              (select (now() at time zone 'Asia/Jakarta')::date - 1 d) h where o.email = %s and pk.nama = 'Jaminan Mutu DTGD'""", duta)
+        p.reload(); ready(p)
+        cek("Presensi pulang terlewat" in p.locator("#app .notice.warn").inner_text() and "datang 08:02" in p.locator("#app .notice.warn").inner_text(), "THL diberi tahu presensi pulang yang terlewat")
+        shot(p, "13d_selesai")
+        go(p, "#/thl?b=2026-02")
+        cek(p.locator("article.card .row-actions button").count() == 0, "logbook lampau: tanpa tombol ubah/hapus")
         cek(p.locator("article.card", has_text="Jaminan Mutu DTGD").locator("tbody tr").count() == 2, "THL: logbook Februari (impor) tampil")
         shot(p, "13_thl")
         with p.expect_download() as dl:
@@ -326,8 +404,65 @@ with sync_playwright() as pw:
         p.context.close()
 
         # ------------------------------------------------ pemantau THL + media
-        p = page_as(browser, "cecep.pratama@ugm.ac.id", "Cecep Pratama")
-        p.goto(BASE + "#/monitor-thl?b=2026-02"); ready(p)
+        p = page_as(browser, "cecep.pratama@ugm.ac.id", "Cecep Pratama", gps=lok(12, 9))
+        kemarin = db("select ((now() at time zone 'Asia/Jakarta')::date - 1)::text")[0][0]
+        p.goto(BASE + "#/monitor-thl"); ready(p)
+        tb = p.locator("table.presensi-tabel tbody")
+        cek(p.locator(".tabs a.active").inner_text().startswith("Presensi") and tb.locator("tr", has_text="Krishna Duta").count() == 1, "Monitor THL: tab Presensi hari ini")
+        cek("40 m / 25 m" in tb.locator("tr", has_text="Krishna Duta").inner_text(), "monitor: jarak datang / pulang")
+        cek(tb.locator("tr", has_text="Belum presensi").count() == db("""select count(distinct a.orang_id) from sistemasisten.thl_anggota a join sistemasisten.thl_pekerjaan pk on pk.id = a.pekerjaan_id and pk.aktif
+            where a.orang_id not in (select orang_id from core.tendik) and a.orang_id not in (select orang_id from core.dosen)""")[0][0] - 1 and tb.locator("tr", has_text="Fadila").count() == 0, "monitor: THL yang belum presensi (tanpa tendik media)")
+        shot(p, "14a_monitor_presensi")
+        # koreksi sesi kemarin yang lupa pulang
+        go(p, f"#/monitor-thl?h={kemarin}")
+        cek("Tanpa presensi pulang" in p.locator("table.presensi-tabel").inner_text(), "monitor kemarin: tanpa presensi pulang")
+        p.locator("table.presensi-tabel").get_by_role("button", name="Koreksi presensi").click()
+        isi_besar(p, "Aktivitas", "Menyusun dokumen mutu", "textarea"); p.locator("#dialogBesar .dlg-foot .btn-primary").click()
+        cek("jam pulang" in toast(p), "koreksi: jam pulang wajib")
+        isi_besar(p, "Jam pulang", "16:00"); p.locator("#dialogBesar .dlg-foot .btn-primary").click()
+        cek("alasan" in toast(p), "koreksi: alasan wajib")
+        isi_besar(p, "Alasan koreksi", "Lupa presensi pulang"); shot(p, "14b_koreksi", False)
+        p.locator("#dialogBesar .dlg-foot .btn-primary").click()
+        cek("tersimpan" in toast(p) and db("select jam_masuk::text, jam_pulang::text, sumber from sistemasisten.thl_logbook where tanggal = %s and sumber = 'koreksi'", kemarin) == [("08:02:00", "16:00:00", "koreksi")], "koreksi tersimpan dengan jam datang asli")
+        ready(p)
+        cek("Dikoreksi Cecep Pratama: Lupa presensi pulang" in p.locator("table.presensi-tabel").inner_text(), "monitor: siapa & alasan koreksi")
+        # catat manual (tugas luar kampus)
+        p.get_by_role("button", name="Catat manual").click()
+        isi_besar(p, "THL", db("select id::text from core.orang where email = 'davinamarsya@mail.ugm.ac.id'")[0][0], "select")
+        isi_besar(p, "Aktivitas", "Liputan wisuda di Grha Sabha Pramana", "textarea"); isi_besar(p, "Alasan koreksi", "Bertugas di luar kampus")
+        p.locator("#dialogBesar .dlg-foot .btn-primary").click()
+        cek("tersimpan" in toast(p), "pemantau mencatat kehadiran manual"); ready(p)
+        cek("Dicatat Cecep Pratama: Bertugas di luar kampus" in p.locator("table.presensi-tabel tr", has_text="Davina").inner_text(), "catatan manual tampil beserta alasannya")
+        with p.expect_download() as dl:
+            p.get_by_role("button", name="CSV").click()
+        csvt = open(dl.value.path(), encoding="utf-8-sig").read().split("\r\n")
+        cek(dl.value.suggested_filename == f"Presensi_THL_{kemarin[:7]}.csv" and any("Krishna Duta Wibisono" in x and '"08:02","16:00"' in x and "Lupa presensi pulang" in x for x in csvt), "CSV presensi bulanan")
+        # area presensi
+        go(p, "#/monitor-thl")
+        p.get_by_role("button", name="Atur area").click()
+        p.get_by_role("button", name="Pakai posisi saya").click(); p.wait_for_timeout(800)
+        ttk = p.locator("#dialogBesar .field", has_text="Koordinat titik")
+        cek("akurasi ±9 m, 12 m dari titik" in ttk.inner_text() and ttk.locator("input").input_value().startswith("-7.76398"), "pakai posisi saya: koordinat + jarak dari titik lama")
+        shot(p, "14c_area", False)
+        p.get_by_role("button", name="Titik Departemen").click()
+        cek(ttk.locator("input").input_value() == "-7.7640957, 110.3726583", "kembalikan titik Departemen")
+        ttk.locator("input").fill("abc"); p.locator("#dialogBesar .dlg-foot .btn-primary").click()
+        cek("Koordinat belum benar" in toast(p), "koordinat salah ditolak di formulir")
+        ttk.locator("input").fill("-7.7641, 110.3727"); isi_besar(p, "Radius (meter)", "200")
+        p.locator("#dialogBesar .switch-line").click(); p.locator("#dialogBesar .dlg-foot .btn-primary").click()
+        cek("tersimpan" in toast(p) and db("select presensi_radius, presensi_wajib, presensi_lat from sistemasisten.pengaturan") == [(200, False, -7.7641)], "area, radius & kewajiban lokasi tersimpan"); ready(p)
+        cek("Lokasi tidak diwajibkan" in p.locator(".area-presensi").inner_text(), "monitor menandai lokasi tidak diwajibkan")
+        # lokasi tidak diwajibkan: tetap tercatat tanpa GPS, diberi tanda
+        p2 = page_as(browser, "davinamarsya@mail.ugm.ac.id", "Davina Marsya")
+        p2.goto(BASE + "#/thl"); ready(p2)
+        p2.get_by_role("button", name="Presensi datang").click()
+        cek("tanpa lokasi" in toast(p2), "lokasi tidak wajib: presensi tetap tercatat tanpa GPS"); p2.context.close()
+        go(p, "#/"); go(p, "#/monitor-thl")
+        cek("Tanpa lokasi" in p.locator("table.presensi-tabel tr", has_text="Davina").inner_text() and "Sedang hadir" in p.locator("table.presensi-tabel tr", has_text="Davina").inner_text(), "monitor: THL hadir dengan tanda tanpa lokasi")
+        p.locator("table.presensi-tabel tr", has_text="Davina").get_by_role("button", name="Hapus presensi").click(); dlg_ok(p)
+        cek("dihapus" in toast(p), "pemantau menghapus presensi"); ready(p)
+        db("update sistemasisten.pengaturan set presensi_wajib = true, presensi_radius = 150, presensi_lat = %s, presensi_lng = %s", *TITIK)
+        go(p, "#/monitor-thl?tab=logbook&b=2026-02")
         cek(p.locator("details.kelas-det").count() >= 5, "Monitor THL: semua THL tampil")
         shot(p, "14_monitor_thl")
         go(p, "#/monitor-thl?tab=rekap&b=2026-02")
@@ -347,7 +482,7 @@ with sync_playwright() as pw:
 
         p = page_as(browser, "davinamarsya@mail.ugm.ac.id", "Davina Marsya")
         p.goto(BASE + "#/media?t=2026"); ready(p)
-        cek("Tracker Media" in nav(p) and "Logbook THL" in nav(p), "tim media: Tracker Media + Logbook THL")
+        cek("Tracker Media" in nav(p) and "Presensi THL" in nav(p), "tim media: Tracker Media + Presensi THL")
         r = p.locator("table.media tbody tr", has_text="Poster Dies Natalis")
         r.get_by_role("button", name="Ambil desain").click()
         cek("desainer" in toast(p), "tim media mengambil tugas desain")
@@ -373,6 +508,11 @@ with sync_playwright() as pw:
         p = page_as(browser, "abd_basith@ugm.ac.id", "Abdul Basith", 390, 844)
         p.goto(BASE + "#/pendaftar"); ready(p)
         shot(p, "17_ponsel_pendaftar")
+        for em, nm, hs, nf in ((duta, "Krishna Duta Wibisono", "#/thl", "17a_ponsel_thl"), ("cecep.pratama@ugm.ac.id", "Cecep Pratama", f"#/monitor-thl?h={kemarin}", "17b_ponsel_monitor")):
+            q = page_as(browser, em, nm, 390, 844, gps=lok(5))
+            q.goto(BASE + hs); ready(q); shot(q, nf)
+            cek(q.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), f"ponsel 390 px: {hs.split('?')[0]} tanpa geser horizontal")
+            q.context.close()
         cek(p.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), "ponsel 390 px: tanpa geser horizontal halaman")
         p.context.close()
 

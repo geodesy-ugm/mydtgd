@@ -8,6 +8,8 @@
    * Data dari Supabase schema `sistemasisten` (RLS tanpa akses tabel; semua lewat RPC yang memeriksa hak di database):
      aturan maks. 2 mata kuliah, jadwal bentrok, kuota, logbook tanpa backdate, tolak otomatis saat periode ditutup.
    * Mahasiswa yang tidak terpilih tidak bisa membuka Sistem Asisten setelah periode pendaftaran ditutup (SweetAlert).
+   * THL: presensi datang/pulang berbasis lokasi (GPS dibaca browser, diperiksa di database; jam = waktu server). Logbook THL
+     terbentuk saat presensi pulang, jadi tidak bisa diisi mundur. Koreksi hanya oleh pemantau THL (Monitor THL).
    * Laporan .docx memakai template lama (template/*.docx) + docxtemplater; daftar hadir THL PDF + tanda tangan digital.
      Pustaka di js/vendor (dimuat hanya saat dibutuhkan).
    * DOM dibangun dengan textContent (tanpa innerHTML dari data) — aman dari XSS.
@@ -343,7 +345,7 @@
     return data;
   }
   const TULIS_PRATINJAU = new Set(["daftar", "ubah_pendaftaran", "batal_pendaftaran", "simpan_logbook", "hapus_logbook",
-    "simpan_logbook_thl", "hapus_logbook_thl", "simpan_profil_thl"]);
+    "simpan_logbook_thl", "hapus_logbook_thl", "simpan_profil_thl", "presensi_datang", "presensi_pulang"]);
   /** Pratinjau asisten/THL hanya mengubah tampilan: aksi tulis tidak dikirim ke server. */
   const rpc = (fn, args) => (pratinjau() && TULIS_PRATINJAU.has(fn)
     ? Promise.reject(new Error("Mode pratinjau: tombol hanya untuk melihat alur, tidak ada data yang disimpan."))
@@ -382,6 +384,7 @@
     jurnal: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z|M14 2v6h6|M8 13h8|M8 17h8|M8 9h2",
     centang: "M20 6L9 17l-5-5", silang: "M18 6L6 18|M6 6l12 12", jam: "M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20z|M12 6v6l4 2",
     wa: "M21 11.5a8.4 8.4 0 0 1-12.3 7.4L3 21l2.1-5.6A8.4 8.4 0 1 1 21 11.5z", ulang: "M1 4v6h6|M3.5 15a9 9 0 1 0 2.1-9.4L1 10",
+    lokasi: "M12 21s7-6.2 7-11a7 7 0 0 0-14 0c0 4.8 7 11 7 11z|M12 7.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z",
     kanban: "M3 3h6v18H3z|M10 3h5v12h-5z|M16 3h5v8h-5z", tutup: "M5 11h14v10H5z|M8 11V7a4 4 0 0 1 8 0v4", bukaKunci: "M5 11h14v10H5z|M8 11V7a4 4 0 0 1 7.9-1",
   });
 
@@ -445,7 +448,7 @@
       it.push(["#/lowongan", "Daftar Asisten", "lowongan"], ["#/status", "Status Pendaftaran", "status"]);
       if (asisten()) it.push(["#/logbook", "Logbook Asisten", "logbook"]);
     }
-    if (thl()) it.push(["#/thl", "Logbook THL", "thl"]);
+    if (thl()) it.push(["#/thl", "Presensi THL", "thl"]);
     if (pemantau()) it.push(["#/monitor-thl", "Monitor THL", "monthl"]);
     if (media()) it.push(["#/media", "Tracker Media", "media"]);
     if (adm()) it.push(["#/kelola", "Kelola", "kelola", "Admin"]);
@@ -482,7 +485,7 @@
   const MODE_TEKS = {
     dosen: ["tampilan dosen", "Hanya kelas yang Anda ampu yang tampil; menu Kelola disembunyikan."],
     asisten: ["tampilan mahasiswa/asisten", "Menu Daftar Asisten, Status, dan Logbook seperti yang dilihat mahasiswa. Logbook berisi contoh rekaan; tidak ada yang tersimpan."],
-    thl: ["tampilan THL", "Menu Logbook THL seperti yang dilihat THL. Pekerjaan & logbook berisi contoh rekaan; tidak ada yang tersimpan."],
+    thl: ["tampilan THL", "Menu Presensi THL seperti yang dilihat THL. Presensi, pekerjaan & logbook berisi contoh rekaan; tidak ada yang tersimpan."],
   };
   function terapkanMode() {
     const a = !!(me && me.admin);
@@ -519,8 +522,10 @@
       if (buka()) aksi.push(h("a", { class: "btn btn-gold", href: "#/lowongan" }, svg(IK.pena, 16), "Daftar jadi asisten"));
       if (asisten()) aksi.push(h("a", { class: buka() ? "btn btn-outline" : "btn btn-gold", href: "#/logbook" }, svg(IK.jurnal, 16), "Isi logbook asisten"));
       aksi.push(h("a", { class: "btn btn-outline", href: "#/status" }, "Status pendaftaran"));
-    } else if (thl()) {
-      aksi.push(h("a", { class: "btn btn-gold", href: "#/thl" }, svg(IK.jurnal, 16), "Isi logbook THL"));
+    }
+    if (thl() && !dosenMenu()) {
+      aksi.forEach((b) => { if (b.classList.contains("btn-gold")) b.className = "btn btn-outline"; });   // satu tombol utama saja
+      aksi.unshift(h("a", { class: "btn btn-gold", href: "#/thl" }, svg(IK.lokasi, 16), "Presensi THL"));
     }
     if (media()) aksi.push(h("a", { class: "btn btn-outline", href: "#/media" }, "Tracker Media"));
     if (eksOk()) aksi.push(h("a", { class: "btn btn-outline", href: "#/monitor?tab=eksekutif" }, svg(IK.kanban, 16), "Dashboard Eksekutif"));
@@ -883,9 +888,11 @@
     const ket = dosenOpsi()[0] || { kode: "", nama: "Ketua Tim" };
     const pk = { id: "contoh-pk", tahun: Number(hariIniDb().slice(0, 4)), nama: "Pekerjaan Contoh (pratinjau)", media: false, anggota_saya: true,
       dosen: [{ id: ket.id, kode: ket.kode, nama: ket.nama, nip: "-", urutan: 1 }] };
-    const log = (n, akt, jm, jp, jam) => ({ id: "contoh" + n, pekerjaan_id: pk.id, tanggal: tglKe(n), jam_masuk: jm, jam_pulang: jp, jumlah_jam: jam, aktivitas: akt });
-    return { profil: { nama: me.nama, nama_panggilan: "Contoh", no_hp: null }, pekerjaan: [pk],
-      logbook: [log(-2, "Menyusun draf dokumen", "08:00", "16:00", 8), log(-1, "Rapat koordinasi dan revisi dokumen", "09:00", "15:30", 6.5), log(0, "Input data ke sistem", "08:30", "12:00", 3.5)] };
+    const log = (n, akt, jm, jp, jam) => ({ id: "contoh" + n, pekerjaan_id: pk.id, tanggal: tglKe(n), jam_masuk: jm, jam_pulang: jp, jumlah_jam: jam, aktivitas: akt, sumber: "presensi" });
+    const datang = new Date(Date.now() - 132.5 * 60000);
+    return { profil: { nama: me.nama, nama_panggilan: "Contoh", no_hp: null }, pekerjaan: [pk], tanpa_pulang: [],
+      sesi: { id: "contoh", pekerjaan_id: pk.id, tanggal: hariIniDb(), masuk_at: datang.toISOString(), jam_masuk: jamWib(datang), area: "di_area", jarak: 18, akurasi: 12 },
+      logbook: [log(-3, "Menyusun draf dokumen", "08:00", "16:00", 8), log(-2, "Rapat koordinasi dan revisi dokumen", "09:00", "15:30", 6.5), log(-1, "Input data ke sistem", "08:30", "12:00", 3.5)] };
   }
 
   async function halamanLogbook(param) {
@@ -1209,17 +1216,179 @@
     [h("button", { class: "btn btn-outline", type: "button", text: "Batal", on: { click: () => ctl.tutup(true) } }), btn]);
   }
 
-  /* ================================================================ THL: logbook */
+  /* ================================================================ THL: presensi datang/pulang + logbook */
+  // Jam datang & pulang memakai waktu server; lokasi dibaca browser hanya saat tombol ditekan dan diperiksa di database
+  // (rpc presensi_datang / presensi_pulang). Logbook terbentuk saat presensi pulang, jadi tidak bisa diisi mundur.
   const jamTotal = (rows) => rows.reduce((x, l) => x + Number(l.jumlah_jam || 0), 0);
   const fmtJam = (n) => Number(n || 0).toLocaleString("id-ID", { maximumFractionDigits: 2 });
   const NAMA_HARI = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
   const hariDari = (iso) => NAMA_HARI[new Date(iso + "T00:00:00").getDay()];
+  const jamWib = (d) => d.toLocaleTimeString("en-GB", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit" });
+  const tglWib = (d) => d.toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
+  const teksJarak = (m) => (m === null || m === undefined ? "—" : m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toLocaleString("id-ID", { maximumFractionDigits: 1 })} km`);
+  const ketArea = (r) => (r.area === "luar_area" ? ` (di luar area, ±${teksJarak(r.jarak)})` : r.area === "tanpa_lokasi" ? " (tanpa lokasi)" : "");
+  function teksDurasi(ms) {
+    const mnt = Math.max(0, Math.floor(ms / 60000)), j = Math.floor(mnt / 60), m = mnt % 60;
+    return mnt < 1 ? "baru saja" : [j ? `${j} jam` : "", m ? `${m} menit` : ""].filter(Boolean).join(" ");
+  }
+
+  /* ---------- lokasi perangkat */
+  const PERANGKAT = /iPhone|iPad|iPod/i.test(navigator.userAgent) ? "ios" : /Android/i.test(navigator.userAgent) ? "android" : "komputer";
+  /** Judul & langkah untuk tiap sebab gagal (kunci = hint dari database atau dari posisiPerangkat). */
+  const BANTUAN_LOKASI = {
+    izin: ["Izinkan akses lokasi dulu", {
+      android: "Ketuk ikon di kiri alamat situs → Izin → Lokasi → Izinkan, lalu coba lagi.",
+      ios: "Buka Pengaturan iPhone → Privasi & Keamanan → Layanan Lokasi → Safari (atau Chrome) → Saat Menggunakan App, lalu muat ulang halaman ini.",
+      komputer: "Klik ikon di kiri alamat situs → izinkan Lokasi, lalu coba lagi. Lebih mudah lewat HP." }],
+    lokasi: ["Lokasi tidak terbaca", {
+      android: "Nyalakan Lokasi/GPS di HP, dekati jendela atau keluar ruangan sebentar, lalu coba lagi.",
+      ios: "Nyalakan Layanan Lokasi di Pengaturan, dekati jendela atau keluar ruangan sebentar, lalu coba lagi.",
+      komputer: "Komputer sering tidak punya GPS. Buka Sistem Asisten dari HP untuk presensi." }],
+    akurasi: ["Lokasi kurang akurat", {
+      android: "Nyalakan GPS dan Akurasi Lokasi (Pengaturan → Lokasi), dekati jendela, lalu coba lagi.",
+      ios: "Nyalakan Lokasi Persis untuk Safari (Pengaturan → Privasi & Keamanan → Layanan Lokasi), lalu coba lagi.",
+      komputer: "Lokasi komputer biasanya hanya perkiraan. Buka Sistem Asisten dari HP untuk presensi." }],
+    area: ["Anda di luar area presensi", "Bila sedang bertugas di luar kampus, minta pemantau THL mencatatkan kehadiran Anda."],
+    aman: ["Browser ini tidak bisa membaca lokasi", "Buka MyDTGD lewat Chrome atau Safari versi terbaru, dengan alamat yang diawali https://."],
+  };
+  /** Posisi perangkat: dipantau sebentar, diambil yang paling akurat; langsung selesai bila sudah ≤ 30 m. */
+  function posisiPerangkat(saatDapat) {
+    return new Promise((ok, gagal) => {
+      const galatLok = (hint, pesan) => Object.assign(new Error(pesan), { hint });
+      if (!window.isSecureContext || !navigator.geolocation) { gagal(galatLok("aman", "Akses lokasi tidak tersedia di browser ini.")); return; }
+      let baik = null, selesai = false, pantau = null, tunggu = null, batas = null;
+      const tutup = (fn, v) => {
+        if (selesai) return;
+        selesai = true;
+        clearTimeout(tunggu); clearTimeout(batas);
+        if (pantau !== null) navigator.geolocation.clearWatch(pantau);
+        fn(v);
+      };
+      const habis = () => (baik ? tutup(ok, baik) : tutup(gagal, galatLok("lokasi", "Lokasi perangkat belum terbaca.")));
+      batas = setTimeout(habis, 60000);   // termasuk waktu menjawab permintaan izin
+      pantau = navigator.geolocation.watchPosition((p) => {
+        const akurasi = Math.round(p.coords.accuracy);
+        if (!baik || akurasi < baik.akurasi) baik = { lat: p.coords.latitude, lng: p.coords.longitude, akurasi };
+        if (saatDapat) saatDapat(baik);
+        if (baik.akurasi <= 30) tutup(ok, baik);
+        else if (tunggu === null) tunggu = setTimeout(habis, 8000);   // beri waktu GPS menajam
+      }, (e) => {
+        if (e.code === 1) tutup(gagal, galatLok("izin", "Browser belum diizinkan membaca lokasi perangkat."));
+        else habis();
+      }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
+      if (selesai) navigator.geolocation.clearWatch(pantau);
+    });
+  }
+  /** Berkas baru sudah terpasang tetapi migrasi 20261231001000 belum dijalankan. */
+  const presensiBelumSiap = () => halamanError("Presensi THL sedang disiapkan", "Pembaruan database belum selesai. Coba lagi beberapa saat lagi.");
+  async function galatPresensi(e) {
+    const b = BANTUAN_LOKASI[e && e.hint];
+    if (b) {
+      const langkah = typeof b[1] === "string" ? b[1] : b[1][PERANGKAT];
+      await swal({ icon: "warning", title: b[0], text: `${pesanError(e)} ${langkah}`, html: h("div", { class: "swal-isi" }, h("p", { text: pesanError(e) }), h("p", { text: langkah })) });
+      return;
+    }
+    toast(pesanError(e), "bad");
+    if (/sudah presensi datang|sudah ditutup|tidak ditemukan|diisi mundur/i.test(pesanError(e))) route();   // keadaan di layar sudah basi
+  }
+  /** Baca lokasi lalu kirim. Bila lokasi tidak diwajibkan, tetap kirim walau GPS gagal (tercatat "tanpa lokasi"). */
+  async function denganLokasi(btn, atur, kirim) {
+    if (pratinjau()) { toast("Mode pratinjau: tombol hanya untuk melihat alur, tidak ada data yang disimpan.", "bad"); return; }
+    let gagal = null;
+    await sibuk(btn, async () => {
+      try {
+        let lok = null;
+        try { lok = await posisiPerangkat((p) => { btn.textContent = `Mencari lokasi… ±${teksJarak(p.akurasi)}`; }); }
+        catch (e) { if (atur.wajib) throw e; }
+        btn.textContent = "Mencatat…";
+        await kirim(lok);
+      } catch (e) { gagal = e; }
+    }, "Mencari lokasi…");
+    if (gagal) await galatPresensi(gagal);
+  }
+
+  /** Kartu presensi hari ini: belum datang → sedang hadir (isi aktivitas) → selesai. */
+  function kartuPresensi(d) {
+    const atur = d.presensi || {}, sesi = d.sesi;
+    const bisa = d.pekerjaan.filter((p) => (p.aktif !== false && p.anggota_saya !== false) || (sesi && p.id === sesi.pekerjaan_id));
+    const namaPk = (id) => (d.pekerjaan.find((p) => p.id === id) || {}).nama || "—";
+    const sudah = d.logbook.filter((l) => l.tanggal === d.hari_ini);
+    const selisih = (Date.parse(d.sekarang) - Date.now()) || 0;            // jam server, bukan jam HP
+    const kini = () => new Date(Date.now() + selisih);
+    const jam = h("div", { class: "pre-jam", "aria-hidden": "true" });
+    const lama = h("b");
+    const pilihPk = (v) => (bisa.length > 1
+      ? h("div", { class: "field" }, h("label", { for: "prePekerjaan", text: "Pekerjaan" }),
+        h("select", { class: "input", id: "prePekerjaan", on: { change: (e) => { v.pk = e.target.value; } } },
+          bisa.map((p) => h("option", { value: p.id, selected: p.id === v.pk, text: p.nama }))))
+      : null);
+    const aturan = atur.wajib
+      ? `Harus berada di ${atur.tempat} (radius ${atur.radius} m). Lokasi hanya dibaca saat tombol ditekan; yang disimpan hanya jaraknya.`
+      : "Lokasi sedang tidak diwajibkan, tetapi jarak Anda dari kampus tetap dicatat bila terbaca.";
+    let isi;
+    if (sesi) {
+      const DRAF = "sa-thl-draf", draf = bacaLokal(DRAF);
+      const v = { pk: sesi.pekerjaan_id, akt: draf && draf.id === sesi.id ? draf.teks : "" };
+      const teks = h("textarea", { class: "input", id: "preAktivitas", rows: 4, maxlength: 3000, value: v.akt,
+        placeholder: "Contoh: menyusun borang akreditasi kriteria 4, rapat koordinasi kurikulum",
+        on: { input: (e) => { v.akt = e.target.value; simpanLokal(DRAF, { id: sesi.id, teks: v.akt }); } } });
+      const btn = h("button", { class: "btn btn-primary pre-btn", type: "button" }, svg(IK.centang, 18), "Presensi pulang");
+      btn.onclick = () => {
+        if (v.akt.trim().length < 10) { toast("Tuliskan dulu aktivitas hari ini (minimal 10 huruf).", "bad"); teks.focus(); return; }
+        denganLokasi(btn, atur, async (lok) => {
+          const r = await rpc("presensi_pulang", { p_id: sesi.id, p_aktivitas: v.akt, p_lokasi: lok, p_pekerjaan: v.pk });
+          simpanLokal(DRAF, null);
+          toast(`Presensi pulang tercatat pukul ${r.jam_pulang} · ${fmtJam(r.jumlah_jam)} jam${ketArea(r)}.`, "ok");
+          route();
+        });
+      };
+      isi = [h("div", { class: "pre-status" }, h("span", { class: "badge ok", text: "Sedang hadir" }),
+        h("span", null, "Datang pukul ", h("b", { text: sesi.jam_masuk }), " · ", lama, bisa.length > 1 ? null : ` · ${namaPk(sesi.pekerjaan_id)}`,
+          sesi.area === "di_area" ? null : h("span", { class: "muted", text: ketArea(sesi) }))),
+      pilihPk(v),
+      h("div", { class: "field" }, h("label", { for: "preAktivitas", text: "Apa yang Anda kerjakan hari ini?" }), teks,
+        h("div", { class: "hint", text: "Isian tersimpan sementara di perangkat ini. Lakukan presensi pulang sebelum hari berganti; bila terlewat, jam kerja hari ini tidak dihitung." })),
+      h("div", { class: "pre-aksi" }, btn, h("p", { class: "muted small", text: aturan }))];
+    } else {
+      const akhir = d.logbook.length ? d.logbook[d.logbook.length - 1].pekerjaan_id : null;
+      const v = { pk: (bisa.find((p) => p.id === akhir) || bisa[0] || {}).id };
+      const btn = h("button", { class: "btn pre-btn " + (sudah.length ? "btn-outline" : "btn-primary"), type: "button" }, svg(IK.lokasi, 18), sudah.length ? "Presensi datang lagi" : "Presensi datang");
+      btn.onclick = () => denganLokasi(btn, atur, async (lok) => {
+        const r = await rpc("presensi_datang", { p_pekerjaan: v.pk, p_lokasi: lok });
+        toast(`Presensi datang tercatat pukul ${r.jam_masuk}${ketArea(r)}.`, "ok");
+        route();
+      });
+      isi = [sudah.length
+        ? h("div", { class: "pre-status" }, h("span", { class: "badge ok", text: "Selesai hari ini" }),
+          h("span", { text: `${sudah.map((l) => `${l.jam_masuk}–${l.jam_pulang}`).join(", ")} · ${fmtJam(jamTotal(sudah))} jam` }))
+        : h("div", { class: "pre-status" }, h("span", { class: "badge dim", text: "Belum presensi" }), bisa.length > 1 ? null : h("span", { text: bisa[0] ? bisa[0].nama : "" })),
+      pilihPk(v),
+      h("div", { class: "pre-aksi" }, btn, h("p", { class: "muted small", text: aturan }))];
+    }
+    const kartu = h("section", { class: "card presensi " + (sesi ? "hadir" : sudah.length ? "selesai" : "belum"), "aria-live": "off", "aria-label": "Presensi hari ini" },
+      h("div", null, h("div", { class: "eyebrow", text: "Presensi hari ini" }), h("h2", { text: `${hariDari(d.hari_ini)}, ${tglIndo(d.hari_ini)}` })), jam,
+      h("div", { class: "pre-isi" }, isi));
+    const detak = () => {
+      ganti(jam, jamWib(kini()), h("small", { text: "WIB" }));
+      if (sesi) lama.textContent = teksDurasi(kini() - Date.parse(sesi.masuk_at));
+    };
+    detak();
+    const t = setInterval(() => {
+      if (!kartu.isConnected) clearInterval(t);
+      else if (tglWib(kini()) !== d.hari_ini) { clearInterval(t); route(); }   // hari berganti saat halaman terbuka
+      else detak();
+    }, 10000);
+    return kartu;
+  }
+
   async function halamanThl(param) {
     renderNav("thl");
     if (!thl()) { location.hash = "#/"; return; }
     memuat();
     const tahun = Number(param.get("t")) || Number(hariIniDb().slice(0, 4));
     const d = await rpc("thl_saya", { p_tahun: tahun });
+    if (!d.presensi) { presensiBelumSiap(); return; }
+    me.hari_ini = d.hari_ini;
     if (pratinjau() && !d.pekerjaan.length) Object.assign(d, contohThl());
     const st = { bulan: param.get("b") || (tahun === Number(hariIniDb().slice(0, 4)) ? hariIniDb().slice(0, 7) : `${tahun}-12`) };
     const isi = h("div", { class: "grid" });
@@ -1227,29 +1396,30 @@
     const gambar = () => {
       ganti(isi, d.pekerjaan.length ? d.pekerjaan.map((p) => {
         const L = d.logbook.filter((l) => l.pekerjaan_id === p.id && l.tanggal.startsWith(st.bulan));
-        const anggota = p.anggota_saya !== false;
         return h("article", { class: "card" },
           h("div", { class: "mk-head" }, h("div", null, h("span", { class: "badge", text: String(p.tahun) }), p.media ? h("span", { class: "badge gold", text: "Tim media" }) : null,
             h("h3", { text: p.nama }), h("div", { class: "muted small", text: "PIC: " + (kodeDosen(p.dosen) || "—") + (p.dosen[0] ? ` · Ketua tim: ${p.dosen[0].nama}` : "") })),
-            h("div", { class: "actions" }, anggota ? h("button", { class: "btn btn-sm btn-primary", type: "button", on: { click: () => formLogThl(p, null) } }, svg(IK.tambah, 15), "Logbook") : null,
+            h("div", { class: "actions" },
               h("button", { class: "btn btn-sm btn-outline", type: "button", disabled: !L.length, on: { click: () => laporanThl(p, L, d.profil) } }, svg(IK.unduh, 15), "Laporan bulan ini"))),
           h("div", { class: "table-wrap", style: { "margin-top": "10px" } }, h("table", { class: "data" },
-            h("thead", null, h("tr", null, ["Tanggal", "Jam", "Aktivitas", "Durasi", ""].map((t, i) => h("th", { class: i === 3 ? "num" : null, text: t })))),
+            h("thead", null, h("tr", null, ["Tanggal", "Datang–pulang", "Aktivitas", "Durasi", ""].map((t, i) => h("th", { class: i === 3 ? "num" : null, text: t })))),
             h("tbody", null, L.length ? L.map((l) => h("tr", null, h("td", { class: "nowrap" }, h("b", { text: tglIndo(l.tanggal, true) }), h("div", { class: "muted small", text: hariDari(l.tanggal) })),
-              h("td", { class: "nowrap", text: `${l.jam_masuk}–${l.jam_pulang}` }), h("td", { class: "prewrap", text: l.aktivitas }), h("td", { class: "num", text: fmtJam(l.jumlah_jam) + " jam" }),
-              h("td", { class: "row-actions" }, h("button", { class: "ibtn", type: "button", "aria-label": "Ubah", on: { click: () => formLogThl(p, l) } }, svg(IK.pena, 16)),
-                h("button", { class: "ibtn danger", type: "button", "aria-label": "Hapus", on: { click: async () => {
-                  if (!(await dialog({ title: "Hapus logbook?", body: `${tglIndo(l.tanggal)} · ${l.aktivitas.slice(0, 80)}`, ok: "Hapus", danger: true }))) return;
-                  try { await rpc("hapus_logbook_thl", { p_id: l.id }); toast("Logbook dihapus.", "ok"); route(); } catch (e) { galat(e); }
-                } } }, svg(IK.hapus, 16)))))
+              h("td", { class: "nowrap", text: `${l.jam_masuk}–${l.jam_pulang}` }),
+              h("td", { class: "prewrap" }, l.aktivitas, l.dikoreksi ? h("div", { class: "muted small", text: `Dikoreksi pemantau: ${l.alasan_koreksi}` }) : null),
+              h("td", { class: "num", text: fmtJam(l.jumlah_jam) + " jam" }),
+              h("td", { class: "row-actions" }, l.bisa_ubah ? h("button", { class: "ibtn", type: "button", title: "Perbaiki aktivitas (hanya hari ini)", "aria-label": "Perbaiki aktivitas", on: { click: () => formAktivitasThl(d, l) } }, svg(IK.pena, 16)) : null)))
               : h("tr", null, h("td", { colspan: 5, class: "muted", style: { "text-align": "center", padding: "16px" }, text: "Belum ada logbook bulan ini." }))),
             L.length ? h("tfoot", null, h("tr", null, h("td", { colspan: 3, style: { "text-align": "right" } }, h("b", { text: "Total" })),
               h("td", { class: "num" }, h("b", { text: `${new Set(L.map((l) => l.tanggal)).size} hari · ${fmtJam(jamTotal(L))} jam` })), h("td"))) : null)));
       }) : h("div", { class: "empty" }, h("h2", { text: "Belum terdaftar di pekerjaan THL" }), h("p", { class: "muted", text: "Hubungi pemantau THL agar Anda ditambahkan ke pekerjaan." })));
     };
-    const profil = d.profil || {};
-    tampil(pageHead("THL", "Logbook THL", `Catat jam masuk, jam pulang, dan aktivitas harian per pekerjaan · ${tahun}.`,
+    const profil = d.profil || {}, lupa = d.tanpa_pulang || [];
+    const adaPk = d.sesi || d.pekerjaan.some((p) => p.aktif !== false && p.anggota_saya !== false);
+    tampil(pageHead("THL", "Presensi & logbook THL", "Presensi datang saat tiba di kampus, lalu presensi pulang sambil mengisi logbook. Jam tercatat otomatis.",
       h("button", { class: "btn btn-outline", type: "button", on: { click: () => formProfilThl(profil) } }, svg(IK.pena, 16), "Profil THL")),
+    adaPk ? kartuPresensi(d) : null,
+    lupa.length ? h("div", { class: "notice warn" }, h("span", null, h("strong", { text: "Presensi pulang terlewat: " }),
+      lupa.map((x) => `${tglIndo(x.tanggal, true)} (datang ${x.jam_masuk})`).join(", ") + ". Jam kerjanya belum dihitung; minta pemantau THL mengoreksinya.")) : null,
     h("div", { class: "filters" }, fSel("Bulan", opsiBulan(), st.bulan, (v) => { st.bulan = v; gambar(); }),
       fSel("Tahun", [...new Set([tahun, Number(hariIniDb().slice(0, 4)), Number(hariIniDb().slice(0, 4)) - 1])].sort().reverse().map((y) => [y, y]), tahun, (v) => { location.hash = `#/thl?t=${v}`; }),
       h("div", { class: "field grow muted small", style: { "align-self": "center" }, text: `Nama panggilan: ${profil.nama_panggilan || "—"} · HP: ${profil.no_hp || "—"}` })), isi);
@@ -1267,20 +1437,19 @@
       h("div", { class: "field" }, h("label", { text: "No. HP" }), h("input", { class: "input", type: "tel", value: v.no_hp, on: { input: (e) => { v.no_hp = e.target.value; } } }))),
     [h("button", { class: "btn btn-outline", type: "button", text: "Batal", on: { click: () => ctl.tutup(true) } }), btn]);
   }
-  function formLogThl(p, l) {
-    const v = l ? { ...l } : { tanggal: hariIniDb(), jam_masuk: "08:00", jam_pulang: "16:00", aktivitas: "" };
-    const f = (label, key, attr = {}) => h("div", { class: "field " + (attr.cls || "") }, h("label", { text: label }),
-      h(attr.tag || "input", { class: "input", type: attr.type || "text", value: v[key] ?? "", step: attr.step, rows: attr.rows, max: attr.max,
-        on: { input: (e) => { v[key] = e.target.value; } } }));
-    const btn = h("button", { class: "btn btn-primary", type: "button" }, svg(IK.simpan, 16), "Simpan logbook");
+  /** Perbaiki aktivitas/pekerjaan logbook hari ini. Jam presensi tidak bisa diubah. */
+  function formAktivitasThl(d, l) {
+    const v = { aktivitas: l.aktivitas, pekerjaan_id: l.pekerjaan_id };
+    const pk = d.pekerjaan.filter((p) => p.id === l.pekerjaan_id || (p.aktif !== false && p.anggota_saya !== false));
+    const btn = h("button", { class: "btn btn-primary", type: "button" }, svg(IK.simpan, 16), "Simpan");
     btn.onclick = () => sibuk(btn, async () => {
-      if (v.jam_pulang <= v.jam_masuk) { toast("Jam pulang harus lebih besar dari jam masuk.", "bad"); return; }
-      try { await rpc("simpan_logbook_thl", { p_id: l ? l.id : null, p: { ...v, pekerjaan_id: p.id } }); ctl.tutup(true); toast("Logbook tersimpan.", "ok"); route(); } catch (e) { galat(e); }
+      try { await rpc("simpan_logbook_thl", { p_id: l.id, p: v }); ctl.tutup(true); toast("Aktivitas tersimpan.", "ok"); route(); } catch (e) { galat(e); }
     });
-    const ctl = bukaBesar(l ? "Ubah logbook THL" : "Logbook THL baru", p.nama, h("div", { class: "form-grid" },
-      f("Tanggal", "tanggal", { type: "date", max: tambahHari(hariIniDb(), 1) }), h("div"),
-      f("Jam masuk", "jam_masuk", { type: "time", step: 300 }), f("Jam pulang", "jam_pulang", { type: "time", step: 300 }),
-      f("Pekerjaan / aktivitas yang dilakukan", "aktivitas", { tag: "textarea", rows: 4, cls: "span-all" })),
+    const ctl = bukaBesar("Perbaiki aktivitas", `${tglIndo(l.tanggal)} · ${l.jam_masuk}–${l.jam_pulang}`, h("div", { class: "form-grid" },
+      pk.length > 1 ? h("div", { class: "field span-all" }, h("label", { text: "Pekerjaan" }), h("select", { class: "input", on: { change: (e) => { v.pekerjaan_id = e.target.value; } } },
+        pk.map((p) => h("option", { value: p.id, selected: p.id === v.pekerjaan_id, text: p.nama })))) : null,
+      h("div", { class: "field span-all" }, h("label", { text: "Aktivitas" }), h("textarea", { class: "input", rows: 5, maxlength: 3000, value: v.aktivitas, on: { input: (e) => { v.aktivitas = e.target.value; } } }),
+        h("div", { class: "hint", text: "Hanya bisa diperbaiki sampai hari ini berakhir. Jam presensi tidak bisa diubah." }))),
     [h("button", { class: "btn btn-outline", type: "button", text: "Batal", on: { click: () => ctl.tutup(true) } }), btn]);
   }
   function laporanThl(p, L, profil) {
@@ -1347,22 +1516,47 @@
     doc.save(`Daftar_Hadir_THL_${bulanNama}_${y}_${me.nama}.pdf`.replace(/[\\/:*?"<>|]+/g, "_"));
   }
 
-  /* ================================================================ PEMANTAU: monitor THL + kelola pekerjaan */
+  /* ================================================================ PEMANTAU: monitor THL + presensi + kelola pekerjaan */
+  const TITIK_DTGD = { lat: -7.7640957, lng: 110.3726583 };   // Departemen Teknik Geodesi (sama dengan bawaan di database)
+  const TANDA_AREA = { luar_area: ["Di luar area", "warn"], tanpa_lokasi: ["Tanpa lokasi", "dim"] };
+  const petaUrl = (a) => `https://www.google.com/maps?q=${a.lat},${a.lng}`;
+  function jarakM(a, b) {
+    const r = Math.PI / 180, x = Math.sin(((b.lat - a.lat) * r) / 2), y = Math.sin(((b.lng - a.lng) * r) / 2);
+    return 2 * 6371008.8 * Math.asin(Math.min(1, Math.sqrt(x * x + Math.cos(a.lat * r) * Math.cos(b.lat * r) * y * y)));
+  }
+  /** Bukti lokasi satu logbook/sesi: jarak saat datang / pulang + tanda bila di luar area. */
+  function buktiLokasi(masuk, pulang) {
+    const bagian = [masuk, pulang].filter(Boolean);
+    if (!bagian.length) return null;
+    const teks = bagian.map((b) => (b.jarak === null || b.jarak === undefined ? "—" : teksJarak(b.jarak))).join(" / ");
+    const tanda = [...new Set(bagian.map((b) => b.area))].filter((a) => TANDA_AREA[a]);
+    return [h("span", { class: "nowrap", title: "Jarak dari titik presensi saat datang / pulang", text: teks }), tanda.map((a) => h("span", { class: "badge " + TANDA_AREA[a][1], text: TANDA_AREA[a][0] }))];
+  }
+  const buktiLog = (l) => (l.presensi ? buktiLokasi({ area: l.presensi.masuk_area, jarak: l.presensi.masuk_jarak },
+    l.presensi.pulang_area ? { area: l.presensi.pulang_area, jarak: l.presensi.pulang_jarak } : null) : null);
+  const catatanKoreksi = (l) => (l.alasan_koreksi
+    ? h("div", { class: "muted small", text: `${l.sumber === "koreksi" && !l.presensi ? "Dicatat" : "Dikoreksi"} ${l.dikoreksi_oleh || "pemantau"}: ${l.alasan_koreksi}` }) : null);
+
   async function halamanMonitorThl(param) {
     renderNav("monthl");
     if (!pemantau()) { location.hash = "#/"; return; }
     memuat();
-    const tab = param.get("tab") || "logbook";
-    const bulan = param.get("b") || hariIniDb().slice(0, 7);
+    const tab = param.get("tab") || "presensi";
+    const hariParam = /^\d{4}-\d{2}-\d{2}$/.test(param.get("h") || "") ? param.get("h") : null;
+    const bulan = (hariParam && tab === "presensi" ? hariParam.slice(0, 7) : param.get("b")) || hariIniDb().slice(0, 7);
     const d = await rpc("thl_monitor", { p_bulan: bulan });
+    if (!d.presensi) { presensiBelumSiap(); return; }
+    me.hari_ini = d.hari_ini;
     const pk = new Map(d.pekerjaan.map((p) => [p.id, p]));
     const thn = bulan.slice(0, 4);
-    const navTab = tabs([[`#/monitor-thl?b=${bulan}`, "Logbook bulanan", "logbook"], [`#/monitor-thl?tab=rekap&b=${bulan}`, `Rekap ${thn}`, "rekap"],
-      [`#/monitor-thl?tab=pekerjaan&b=${bulan}`, "Pekerjaan & anggota", "pekerjaan"]], tab);
+    const lupa = d.terbuka.filter((s) => !s.hari_ini).length;
+    const navTab = tabs([[`#/monitor-thl?b=${bulan}`, "Presensi", "presensi", lupa], [`#/monitor-thl?tab=logbook&b=${bulan}`, "Logbook bulanan", "logbook"],
+      [`#/monitor-thl?tab=rekap&b=${bulan}`, `Rekap ${thn}`, "rekap"], [`#/monitor-thl?tab=pekerjaan&b=${bulan}`, "Pekerjaan & anggota", "pekerjaan"]], tab);
     const opsiBulan = Array.from({ length: 24 }, (_, i) => { const dt = new Date(Number(hariIniDb().slice(0, 4)), Number(hariIniDb().slice(5, 7)) - 1 - i, 1);
       return [`${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}`, `${BLN[dt.getMonth()]} ${dt.getFullYear()}`]; });
     let konten;
     if (tab === "pekerjaan") konten = kelolaPekerjaan(d);
+    else if (tab === "presensi") konten = tabPresensi(d, pk, bulan, hariParam);
     else if (tab === "rekap") {
       const bulanTh = Array.from({ length: 12 }, (_, i) => `${thn}-${String(i + 1).padStart(2, "0")}`);
       konten = h("div", { class: "card table-wrap" }, h("table", { class: "data rekap" },
@@ -1371,7 +1565,7 @@
           return h("tr", null, h("td", null, h("b", { text: t.nama_panggilan || t.nama }), h("div", { class: "muted small", text: t.nama })),
             bulanTh.map((b) => { const r = (t.rekap || {})[b]; return h("td", { class: "num small" }, r ? [h("b", { text: fmtJam(r.jam) }), h("div", { class: "muted", text: r.hari + " hr" })] : h("span", { class: "muted", text: "—" })); }),
             h("td", { class: "num" }, h("b", { text: fmtJam(tot) })));
-        }))), h("p", { class: "muted small", style: { "margin-top": "8px" }, text: "Angka = jam kerja (dan jumlah hari) per bulan dari logbook THL." }));
+        }))), h("p", { class: "muted small", style: { "margin-top": "8px" }, text: "Angka = jam kerja (dan jumlah hari) per bulan dari logbook THL. Hari tanpa presensi pulang belum dihitung." }));
     } else {
       const st = { pk: "" };
       const isi = h("div", { class: "grid" });
@@ -1381,17 +1575,177 @@
           h("summary", null, h("div", { class: "sum-l" }, h("b", { text: `${t.nama}${t.nama_panggilan ? " (" + t.nama_panggilan + ")" : ""}` }),
             h("span", { class: "muted small", text: `${t.email} · ${t.pekerjaan.map((x) => (pk.get(x) || {}).nama).filter(Boolean).join(", ") || "—"}` })),
             h("div", { class: "sum-r" }, h("span", { class: "badge " + (L.length ? "ok" : "dim"), text: `${new Set(L.map((l) => l.tanggal)).size} hari · ${fmtJam(jamTotal(L))} jam` }))),
-          L.length ? h("div", { class: "table-wrap" }, h("table", { class: "data" }, h("thead", null, h("tr", null, ["Tanggal", "Pekerjaan", "Jam", "Aktivitas", "Durasi"].map((x, i) => h("th", { class: i === 4 ? "num" : null, text: x })))),
+          L.length ? h("div", { class: "table-wrap" }, h("table", { class: "data" }, h("thead", null, h("tr", null, ["Tanggal", "Pekerjaan", "Datang–pulang", "Aktivitas", "Durasi", ""].map((x, i) => h("th", { class: i === 4 ? "num" : null, text: x })))),
             h("tbody", null, L.map((l) => h("tr", null, h("td", { class: "nowrap" }, h("b", { text: tglIndo(l.tanggal, true) }), h("div", { class: "muted small", text: hariDari(l.tanggal) })),
-              h("td", { class: "small", text: (pk.get(l.pekerjaan_id) || {}).nama || "—" }), h("td", { class: "nowrap", text: `${l.jam_masuk}–${l.jam_pulang}` }),
-              h("td", { class: "prewrap", text: l.aktivitas }), h("td", { class: "num", text: fmtJam(l.jumlah_jam) }))))))
+              h("td", { class: "small", text: (pk.get(l.pekerjaan_id) || {}).nama || "—" }),
+              h("td", null, h("div", { class: "nowrap", text: `${l.jam_masuk}–${l.jam_pulang}` }), h("div", { class: "bukti muted small" }, buktiLog(l))),
+              h("td", { class: "prewrap" }, l.aktivitas, catatanKoreksi(l)), h("td", { class: "num", text: fmtJam(l.jumlah_jam) }), h("td", null, aksiLog(d, l)))))))
             : h("p", { class: "muted", style: { padding: "8px 4px" }, text: "Tidak ada logbook bulan ini." }));
       }));
       konten = h("div", null, h("div", { class: "filters" }, fSel("Pekerjaan", [["", "Semua pekerjaan"], ...d.pekerjaan.map((p) => [p.id, `${p.nama} (${p.tahun})`])], "", (v) => { st.pk = v; gambar(); })), isi);
       gambar();
     }
-    tampil(pageHead("Pemantau THL", "Monitor THL", "Logbook harian seluruh THL, rekap jam per bulan, serta pengelolaan pekerjaan & anggota.",
-      fSel("Bulan", opsiBulan, bulan, (v) => { location.hash = `#/monitor-thl?tab=${tab}&b=${v}`; })), navTab, konten);
+    tampil(pageHead("Pemantau THL", "Monitor THL", "Presensi dan logbook harian seluruh THL, rekap jam per bulan, serta pengelolaan pekerjaan & anggota.",
+      tab === "presensi" ? null : fSel("Bulan", opsiBulan, bulan, (v) => { location.hash = `#/monitor-thl?tab=${tab}&b=${v}`; })), navTab, konten);
+  }
+  const aksiLog = (d, l) => h("div", { class: "row-actions" },
+    h("button", { class: "ibtn", type: "button", title: "Koreksi", "aria-label": "Koreksi", on: { click: () => formKoreksi(d, { l }) } }, svg(IK.pena, 16)),
+    h("button", { class: "ibtn danger", type: "button", title: "Hapus", "aria-label": "Hapus", on: { click: async () => {
+      if (!(await dialog({ title: "Hapus catatan ini?", body: `${tglIndo(l.tanggal)} · ${l.jam_masuk}–${l.jam_pulang} · ${l.aktivitas.slice(0, 80)}`, ok: "Hapus", danger: true }))) return;
+      try { await rpc("hapus_logbook_thl", { p_id: l.id }); toast("Catatan dihapus.", "ok"); route(); } catch (e) { galat(e); }
+    } } }, svg(IK.hapus, 16)));
+
+  /** Tab Presensi: siapa datang/pulang jam berapa pada satu hari, sesi yang perlu dikoreksi, dan area presensi. */
+  function tabPresensi(d, pk, bulan, hariParam) {
+    const adaHari = d.logbook.map((l) => l.tanggal).concat(d.terbuka.map((s) => s.tanggal)).sort();
+    const hari = hariParam || (bulan === d.hari_ini.slice(0, 7) ? d.hari_ini : adaHari[adaHari.length - 1] || `${bulan}-01`);
+    const kini = hari === d.hari_ini, a = d.presensi;
+    const nama = (t) => h("td", null, h("b", { text: t.nama_panggilan || t.nama }), h("div", { class: "muted small", text: t.nama }));
+    const namaPk = (id) => (pk.get(id) || {}).nama || "—";
+    const ke = (iso) => { location.hash = `#/monitor-thl?h=${iso}`; };
+    const baris = [], hitung = { hadir: 0, selesai: 0, kosong: 0 };
+    d.thl.forEach((t) => {
+      const L = d.logbook.filter((l) => l.orang_id === t.id && l.tanggal === hari);
+      const S = d.terbuka.filter((s) => s.orang_id === t.id && s.tanggal === hari);
+      if (!L.length && !S.length) {
+        if (t.pegawai || !t.aktif || !t.pekerjaan.some((x) => (pk.get(x) || {}).aktif)) return;   // tendik media punya presensi sendiri
+        hitung.kosong += 1;
+        baris.push([3, t.nama, h("tr", { class: "redup" }, nama(t), h("td", { colspan: 5, class: "muted", text: kini ? "Belum presensi" : "Tidak ada presensi" }), h("td"))]);
+        return;
+      }
+      if (S.length) hitung.hadir += 1; else hitung.selesai += 1;
+      S.forEach((s) => baris.push([kini ? 0 : 1, s.jam_masuk, h("tr", null, nama(t), h("td", { class: "jam", text: s.jam_masuk }),
+        h("td", null, h("span", { class: "badge " + (kini ? "ok" : "warn"), text: kini ? "Sedang hadir" : "Tanpa presensi pulang" })), h("td", { class: "num muted", text: "—" }),
+        h("td", { class: "bukti small" }, buktiLokasi(s)), h("td", { class: "small muted", text: namaPk(s.pekerjaan_id) }), h("td", null, aksiSesi(d, s, t)))]));
+      L.forEach((l) => baris.push([2, l.jam_masuk, h("tr", null, nama(t), h("td", { class: "jam", text: l.jam_masuk }), h("td", { class: "jam", text: l.jam_pulang }),
+        h("td", { class: "num", text: fmtJam(l.jumlah_jam) + " jam" }), h("td", { class: "bukti small" }, buktiLog(l) || h("span", { class: "muted", text: l.sumber === "koreksi" ? "—" : "Isian manual" })),
+        h("td", { class: "small prewrap" }, h("div", { class: "muted", text: namaPk(l.pekerjaan_id) }), l.aktivitas, catatanKoreksi(l)), h("td", null, aksiLog(d, l)))]));
+    });
+    baris.sort((x, y) => x[0] - y[0] || String(x[1]).localeCompare(String(y[1])));
+    const lupa = d.terbuka.filter((s) => !s.hari_ini);
+    const orang = new Map(d.thl.map((t) => [t.id, t]));
+    const maju = tambahHari(hari, 1);
+    return h("div", null,
+      h("div", { class: "filters" },
+        h("button", { class: "ibtn", type: "button", "aria-label": "Hari sebelumnya", title: "Hari sebelumnya", on: { click: () => ke(tambahHari(hari, -1)) } }, svg("M15 18l-6-6 6-6", 16)),
+        h("div", { class: "field" }, h("label", { for: "monHari", text: "Tanggal" }), h("input", { class: "input", id: "monHari", type: "date", value: hari, max: d.hari_ini, on: { change: (e) => { if (e.target.value) ke(e.target.value); } } })),
+        h("button", { class: "ibtn", type: "button", "aria-label": "Hari berikutnya", title: "Hari berikutnya", disabled: maju > d.hari_ini, on: { click: () => ke(maju) } }, svg("M9 18l6-6-6-6", 16)),
+        h("div", { class: "field grow muted small", style: { "align-self": "center" }, text: `${hariDari(hari)}, ${tglIndo(hari)}${kini ? " (hari ini)" : ""}` }),
+        h("button", { class: "btn btn-sm btn-outline", type: "button", on: { click: () => formKoreksi(d, { tanggal: hari }) } }, svg(IK.tambah, 15), "Catat manual"),
+        h("button", { class: "btn btn-sm btn-outline", type: "button", on: { click: () => csvPresensi(d, pk, bulan) } }, svg(IK.unduh, 15), `CSV ${BLN[Number(bulan.slice(5)) - 1]}`)),
+      h("div", { class: "stats" },
+        kini ? stat("Sedang hadir", angka(hitung.hadir), "sudah datang, belum pulang", "var(--green-600)") : stat("Tanpa presensi pulang", angka(hitung.hadir), "pada hari ini", "var(--amber-600)"),
+        stat(kini ? "Sudah pulang" : "Hadir lengkap", angka(hitung.selesai), "logbook terisi", "var(--blue-500)"),
+        stat(kini ? "Belum presensi" : "Tidak ada presensi", angka(hitung.kosong), "THL dengan pekerjaan aktif", "var(--ink-300)"),
+        stat("Perlu koreksi", angka(lupa.length), `lupa presensi pulang di ${BLN[Number(bulan.slice(5)) - 1]}`, lupa.length ? "var(--amber-600)" : "var(--ink-300)")),
+      h("div", { class: "table-wrap" }, h("table", { class: "data presensi-tabel" },
+        h("thead", null, h("tr", null, ["THL", "Datang", "Pulang", "Durasi", "Jarak datang / pulang", "Aktivitas", ""].map((x, i) => h("th", { class: i === 3 ? "num" : null, text: x })))),
+        h("tbody", null, baris.length ? baris.map((b) => b[2]) : h("tr", null, h("td", { colspan: 7, class: "muted", style: { "text-align": "center", padding: "18px" }, text: "Belum ada THL dengan pekerjaan aktif." }))))),
+      lupa.length ? h("div", { class: "card", style: { "margin-top": "16px" } }, h("h2", { text: "Lupa presensi pulang" }),
+        h("p", { class: "muted small", style: { "margin-bottom": "10px" }, text: "Jam kerja hari-hari ini belum dihitung. Koreksi dengan jam pulang sebenarnya, atau hapus bila salah tekan." }),
+        h("div", { class: "table-wrap" }, h("table", { class: "data" }, h("tbody", null, lupa.map((s) => { const t = orang.get(s.orang_id) || { nama: "—" };
+          return h("tr", null, h("td", { class: "nowrap" }, h("b", { text: tglIndo(s.tanggal, true) }), h("div", { class: "muted small", text: hariDari(s.tanggal) })), nama(t),
+            h("td", { class: "small", text: namaPk(s.pekerjaan_id) }), h("td", { class: "nowrap", text: `Datang ${s.jam_masuk}` }), h("td", null, aksiSesi(d, s, t)));
+        }))))) : null,
+      h("div", { class: "notice area-presensi " + (a.wajib ? "info" : "warn") }, svg(IK.lokasi, 18),
+        h("span", { class: "grow" }, h("strong", { text: a.wajib ? "Area presensi: " : "Lokasi tidak diwajibkan. " }),
+          a.wajib ? `${a.tempat}, radius ${a.radius} m (GPS dengan akurasi lebih buruk dari ${a.akurasi} m ditolak). ` : "Presensi dari mana pun tercatat dan diberi tanda bila di luar area. ",
+          h("a", { href: petaUrl(a), target: "_blank", rel: "noopener noreferrer", text: "Lihat titik di peta" })),
+        h("button", { class: "btn btn-sm btn-outline", type: "button", on: { click: () => formAreaPresensi(a) } }, svg(IK.pena, 15), "Atur area")));
+  }
+  const aksiSesi = (d, s, t) => h("div", { class: "row-actions" },
+    h("button", { class: "ibtn", type: "button", title: "Koreksi: isi jam pulang", "aria-label": `Koreksi presensi ${t.nama}`, on: { click: () => formKoreksi(d, { s }) } }, svg(IK.pena, 16)),
+    h("button", { class: "ibtn danger", type: "button", title: "Hapus", "aria-label": `Hapus presensi ${t.nama}`, on: { click: async () => {
+      if (!(await dialog({ title: "Hapus presensi ini?", body: `${t.nama} · ${tglIndo(s.tanggal)} · datang ${s.jam_masuk}`, ok: "Hapus", danger: true }))) return;
+      try { await rpc("hapus_presensi", { p_id: s.id }); toast("Presensi dihapus.", "ok"); route(); } catch (e) { galat(e); }
+    } } }, svg(IK.hapus, 16)));
+
+  function csvPresensi(d, pk, bulan) {
+    const orang = new Map(d.thl.map((t) => [t.id, t]));
+    const CARA = { presensi: "Presensi lokasi", koreksi: "Dicatat pemantau" };
+    const area = (x) => (x === "di_area" ? "Di area" : (TANDA_AREA[x] || [""])[0]);
+    const rows = d.logbook.map((l) => { const s = l.presensi || {}; return [l.tanggal, hariDari(l.tanggal), l.orang_id, l.pekerjaan_id, l.jam_masuk, l.jam_pulang, l.jumlah_jam, l.aktivitas,
+      CARA[l.sumber] || "Isian manual", s.masuk_jarak, area(s.masuk_area), s.pulang_jarak, area(s.pulang_area), l.alasan_koreksi ? `${l.dikoreksi_oleh || "pemantau"}: ${l.alasan_koreksi}` : ""]; })
+      .concat(d.terbuka.map((s) => [s.tanggal, hariDari(s.tanggal), s.orang_id, s.pekerjaan_id, s.jam_masuk, "", "", "", s.hari_ini ? "Sedang hadir" : "Tanpa presensi pulang", s.jarak, area(s.area), "", "", ""]));
+    if (!rows.length) { toast("Belum ada presensi atau logbook pada bulan ini.", "bad"); return; }
+    rows.sort((x, y) => `${x[0]} ${x[4]}`.localeCompare(`${y[0]} ${y[4]}`));
+    unduhCsv(`Presensi_THL_${bulan}.csv`, [["Tanggal", "Hari", "Nama", "Pekerjaan", "Datang", "Pulang", "Durasi (jam)", "Aktivitas", "Cara catat", "Jarak datang (m)", "Area datang", "Jarak pulang (m)", "Area pulang", "Koreksi"].map(csvEsc).join(",")]
+      .concat(rows.map((r) => r.map((x, i) => csvEsc(i === 2 ? (orang.get(x) || {}).nama : i === 3 ? (pk.get(x) || {}).nama : x)).join(","))));
+  }
+
+  /** Koreksi logbook (l), tutup sesi yang lupa pulang (s), atau catat kehadiran manual (keduanya kosong). */
+  function formKoreksi(d, { l = null, s = null, tanggal = null } = {}) {
+    const x = l || s || {};
+    const v = { orang_id: x.orang_id || "", pekerjaan_id: x.pekerjaan_id || "", tanggal: x.tanggal || tanggal || d.hari_ini, jam_masuk: x.jam_masuk || "08:00",
+      jam_pulang: l ? l.jam_pulang : s ? "" : "16:00", aktivitas: l ? l.aktivitas : "", alasan: "" };
+    const orang = () => d.thl.find((t) => t.id === v.orang_id);
+    const f = (label, key, attr = {}) => h("div", { class: "field " + (attr.cls || "") }, h("label", { text: label }), h(attr.tag || "input", { class: "input", type: attr.type || (attr.tag ? null : "text"), value: v[key],
+      max: attr.max, disabled: attr.disabled, rows: attr.rows, list: attr.list, maxlength: attr.maxlength, placeholder: attr.placeholder, on: { input: (e) => { v[key] = e.target.value; } } }), attr.hint ? h("div", { class: "hint", text: attr.hint }) : null);
+    const kotakPk = h("div", { class: "field" });
+    const gambarPk = () => {
+      const t = orang();
+      const opsi = d.pekerjaan.filter((p) => p.id === x.pekerjaan_id || (t && t.pekerjaan.includes(p.id)));
+      if (!opsi.some((p) => p.id === v.pekerjaan_id)) v.pekerjaan_id = (opsi.find((p) => p.aktif) || opsi[0] || {}).id || "";
+      ganti(kotakPk, h("label", { text: "Pekerjaan" }), h("select", { class: "input", disabled: !opsi.length, on: { change: (e) => { v.pekerjaan_id = e.target.value; } } },
+        opsi.length ? opsi.map((p) => h("option", { value: p.id, selected: p.id === v.pekerjaan_id, text: `${p.nama} (${p.tahun})` })) : h("option", { value: "", text: "Pilih THL dulu" })));
+    };
+    gambarPk();
+    const btn = h("button", { class: "btn btn-primary", type: "button" }, svg(IK.simpan, 16), "Simpan");
+    btn.onclick = () => {
+      if (!v.orang_id) { toast("Pilih THL-nya dulu.", "bad"); return; }
+      if (!v.jam_pulang || v.jam_pulang <= v.jam_masuk) { toast("Isi jam pulang yang lebih besar dari jam datang.", "bad"); return; }
+      if (!v.aktivitas.trim()) { toast("Aktivitas wajib diisi.", "bad"); return; }
+      if (v.alasan.trim().length < 5) { toast("Tuliskan alasan koreksi (minimal 5 huruf).", "bad"); return; }
+      sibuk(btn, async () => {
+        try { await rpc("koreksi_presensi", { p_logbook: l ? l.id : null, p_presensi: s ? s.id : null, p: v }); ctl.tutup(true); toast("Koreksi tersimpan.", "ok"); route(); } catch (e) { galat(e); }
+      });
+    };
+    const judul = l ? "Koreksi catatan" : s ? "Isi presensi pulang" : "Catat kehadiran manual";
+    const ctl = bukaBesar(judul, l || s ? `${(orang() || {}).nama || ""} · ${tglIndo(v.tanggal)}` : "Untuk tugas di luar kampus atau GPS bermasalah", h("div", { class: "form-grid" },
+      l || s ? null : h("div", { class: "field" }, h("label", { text: "THL" }), h("select", { class: "input", on: { change: (e) => { v.orang_id = e.target.value; gambarPk(); } } },
+        [["", "— pilih THL —"], ...d.thl.filter((t) => t.pekerjaan.length).map((t) => [t.id, t.nama])].map(([a, b]) => h("option", { value: a, text: b })))),
+      kotakPk, f("Tanggal", "tanggal", { type: "date", max: d.hari_ini, disabled: !!s }),
+      f("Jam datang", "jam_masuk", { type: "time" }), f("Jam pulang", "jam_pulang", { type: "time" }),
+      f("Aktivitas", "aktivitas", { tag: "textarea", rows: 3, maxlength: 3000, cls: "span-all" }),
+      f("Alasan koreksi", "alasan", { cls: "span-all", list: "alasanKoreksi", maxlength: 300, placeholder: "Mis. lupa presensi pulang", hint: "Terlihat oleh THL yang bersangkutan dan tercatat bersama nama Anda." }),
+      h("datalist", { id: "alasanKoreksi" }, ["Lupa presensi pulang", "Bertugas di luar kampus", "GPS atau HP bermasalah", "Salah pilih pekerjaan"].map((t) => h("option", { value: t })))),
+    [h("button", { class: "btn btn-outline", type: "button", text: "Batal", on: { click: () => ctl.tutup(true) } }), btn]);
+  }
+
+  /** Titik, radius, dan batas akurasi GPS presensi THL. */
+  function formAreaPresensi(a) {
+    const v = { tempat: a.tempat, titik: `${a.lat}, ${a.lng}`, radius: a.radius, akurasi: a.akurasi, wajib: a.wajib };
+    const baca = () => { const m = String(v.titik).match(/^\s*(-?\d{1,3}(?:\.\d+)?)\s*[,;\s]\s*(-?\d{1,3}(?:\.\d+)?)\s*$/); return m ? { lat: Number(m[1]), lng: Number(m[2]) } : null; };
+    const info = h("div", { class: "hint", text: "Lintang, bujur. Bisa ditempel langsung dari Google Maps." });
+    const inTitik = h("input", { class: "input", value: v.titik, inputmode: "text", on: { input: (e) => { v.titik = e.target.value; } } });
+    const setTitik = (t) => { v.titik = `${t.lat.toFixed(7)}, ${t.lng.toFixed(7)}`; inTitik.value = v.titik; };
+    const bPosisi = h("button", { class: "btn btn-sm btn-outline", type: "button" }, svg(IK.lokasi, 15), "Pakai posisi saya");
+    bPosisi.onclick = () => sibuk(bPosisi, async () => {
+      try {
+        const p = await posisiPerangkat((x) => { bPosisi.textContent = `Mencari lokasi… ±${teksJarak(x.akurasi)}`; });
+        setTitik(p);
+        info.textContent = `Posisi Anda: akurasi ±${teksJarak(p.akurasi)}, ${teksJarak(jarakM(p, a))} dari titik yang tersimpan sekarang. Belum disimpan.`;
+      } catch (e) { await galatPresensi(e); }
+    }, "Mencari lokasi…");
+    const bPeta = h("button", { class: "btn btn-sm btn-ghost", type: "button", on: { click: () => { const t = baca(); if (t) window.open(petaUrl(t), "_blank", "noopener"); else toast("Koordinat belum benar. Contoh: -7.7640957, 110.3726583", "bad"); } } }, "Lihat di peta");
+    const bAsal = h("button", { class: "btn btn-sm btn-ghost", type: "button", on: { click: () => { setTitik(TITIK_DTGD); info.textContent = "Titik Departemen Teknik Geodesi. Belum disimpan."; } } }, "Titik Departemen");
+    const angkaF = (label, key, min, max, hint) => h("div", { class: "field" }, h("label", { text: label }), h("input", { class: "input", type: "number", min, max, step: 10, value: v[key], on: { input: (e) => { v[key] = e.target.value; } } }), h("div", { class: "hint", text: hint }));
+    const btn = h("button", { class: "btn btn-primary", type: "button" }, svg(IK.simpan, 16), "Simpan");
+    btn.onclick = () => {
+      const t = baca();
+      if (!t) { toast("Koordinat belum benar. Contoh: -7.7640957, 110.3726583", "bad"); return; }
+      sibuk(btn, async () => {
+        try { await rpc("atur_presensi", { p: { tempat: v.tempat, lat: t.lat, lng: t.lng, radius: v.radius, akurasi: v.akurasi, wajib: v.wajib } }); ctl.tutup(true); toast("Area presensi tersimpan.", "ok"); route(); } catch (e) { galat(e); }
+      });
+    };
+    const ctl = bukaBesar("Area presensi THL", "Monitor THL", h("div", { class: "form-grid" },
+      h("div", { class: "field span-all" }, h("label", { text: "Nama tempat" }), h("input", { class: "input", value: v.tempat, maxlength: 80, on: { input: (e) => { v.tempat = e.target.value; } } })),
+      h("div", { class: "field span-all" }, h("label", { text: "Koordinat titik" }), inTitik, info, h("div", { class: "actions" }, bPosisi, bPeta, bAsal)),
+      angkaF("Radius (meter)", "radius", 30, 5000, "Jarak terjauh dari titik yang masih diterima (30–5.000)."),
+      angkaF("Batas akurasi GPS (meter)", "akurasi", 20, 1000, "Lokasi yang lebih kabur dari ini ditolak (20–1.000)."),
+      h("div", { class: "span-all" }, h("label", { class: "switch-line" }, h("input", { type: "checkbox", checked: v.wajib, on: { change: (e) => { v.wajib = e.target.checked; } } }), "Wajib berada di area"),
+        h("p", { class: "muted small", text: "Matikan sementara bila GPS bermasalah: presensi tetap jalan, dan yang di luar area diberi tanda." }))),
+    [h("button", { class: "btn btn-outline", type: "button", text: "Batal", on: { click: () => ctl.tutup(true) } }), btn]);
   }
   function kelolaPekerjaan(d) {
     const kartu = d.pekerjaan.map((p) => {
