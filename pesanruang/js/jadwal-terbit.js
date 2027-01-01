@@ -49,7 +49,7 @@
       const ruang = [...K.ruang.values()].filter((r) => r.kelompok === "kuliah" || r.kelompok === "lab" || [...s.pos.values()].some((p) => p.r === r.kunci || p.a === r.kode)).sort((a, b) => GRUP.indexOf(a.kelompok) - GRUP.indexOf(b.kelompok)).map((r) => [r.kunci, r.lengkap || r.nama, r.kapasitas]);
       ruang.push([null, "Belum ada ruang", null]);
       ruang.forEach(([kunci, nama, kap]) => {
-        const xs = []; s.pos.forEach((p, key) => { const b = K.blok.get(key); if (!b || p.h !== h) return; if ((p.r || null) === kunci) xs.push({ b, s: p.s, e: p.s + b.lama - 1, t: `${b.judul}\n${J.kodeDosen(b.dosen) || K.kelas.get(b.kelas).luar || ""}${A.jamBlok(K, b, p) === A.rentangJam(K, p.s, b.lama) ? "" : `\n${A.jamBlok(K, b, p)}`}` }); if (p.a && `D:${p.a}` === kunci) xs.push({ b, s: p.s, e: p.s, t: `Pengarahan ${b.judul}` }); });
+        const xs = []; s.pos.forEach((p, key) => { const b = K.blok.get(key); if (!b || p.h !== h) return; if ((p.r || null) === kunci) xs.push({ b, s: p.s, e: p.s + b.lama - 1, t: `${b.judul}\n${J.kodeDosen(b.dosen) || K.kelas.get(b.kelas).luar || ""}${A.jamBlok(K, b, p) === A.rentangJam(K, p.s, b.lama) ? "" : `\n${A.jamBlok(K, b, p)}`}` }); if (p.a && `D:${p.a}` === kunci) xs.push({ b, s: p.s, e: p.s, t: `Briefing ${b.judul}` }); });
         if (!kunci && !xs.length) return;
         xs.sort((a, b) => a.s - b.s); const lajur = [[]]; xs.forEach((x) => { const l = lajur.find((y) => !y.length || y[y.length - 1].e < x.s); if (l) l.push(x); else lajur.push([x]); });
         lajur.forEach((l) => {

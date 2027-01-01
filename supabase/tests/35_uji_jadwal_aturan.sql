@@ -12,7 +12,8 @@ create or replace function pg_temp.sgl() returns text language sql stable as $$ 
 grant execute on all functions in schema pg_temp to authenticated, anon;
 
 -- ---------- 1. Bawaan & simpan ----------
-select pg_temp.cek(pg_temp.hitung($q$select count(*) from pesanruang.jd_semester where aturan = private.jd_aturan_bawaan()$q$) = 1, 'semester yang sudah ada mendapat aturan bawaan lengkap');
+select pg_temp.cek(pg_temp.hitung($q$select count(*) from pesanruang.jd_semester where jsonb_set(aturan, '{tingkat}', aturan -> 'tingkat' || '{"maksmhs":2,"jedamhs":2,"maksdosen":1,"jedadosen":1,"sglc":2}') || jsonb_build_object('sglc', private.jd_aturan_bawaan() -> 'sglc', 'briefing', private.jd_aturan_bawaan() -> 'briefing') = private.jd_aturan_bawaan()$q$) = 1, 'semester yang sudah ada mendapat aturan bawaan lengkap');
+select pg_temp.tanpa_istirahat();
 set role authenticated;
 select pg_temp.sebagai('sigitm@ugm.ac.id');
 select pg_temp.cek((select string_agg(b ->> 'mk', ',' order by b ->> 'mk') from jsonb_array_elements(pg_temp.atur() -> 'bracket') b) = 'Aljabar Linear,Fisika Dasar,Humaniora Digital,Kalkulus,Kimia Dasar'
@@ -124,6 +125,8 @@ insert into pesanruang.jd_izin (simulasi_id, kunci, alasan) select pg_temp.ambil
   (pg_temp.kls('6A Aplikasi Uji') || ':1', pg_temp.kls('6A Kecerdasan Uji') || ':1'), (pg_temp.kls('2A Kalkulus Uji') || ':1', pg_temp.kls('2A Hitung Perataan Uji') || ':2')) v(a, b);
 \o /dev/null
 \ir ../migrations/20270101000200_pesanruang_jadwal_aturan.sql
+\ir ../migrations/20270101000300_pesanruang_jadwal_istirahat.sql
+\ir ../migrations/20270101000400_pesanruang_jadwal_ruang.sql
 \o /dev/null
 select pg_temp.cek((select string_agg(split_part(kunci, '|', 1), ',' order by kunci) from pesanruang.jd_izin where simulasi_id = pg_temp.ambil('at')::uuid and alasan = 'lama') = 'mahasiswa,pilihanwajib', 'migrasi: izin lama pilihan lawan wajib berganti nama, yang lain tetap');
 select pg_temp.cek((select aturan from pesanruang.jd_semester where kode = '2026-2') = pg_temp.ambil('lama')::jsonb, 'migrasi dijalankan ulang: aturan yang sudah diubah tidak ditimpa');

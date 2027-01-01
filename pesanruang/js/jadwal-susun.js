@@ -5,6 +5,7 @@
 (function () {
   "use strict";
   const J = window.Jadwal, A = window.JadwalAturan, { esc } = window.PR, { $ } = J;
+  const VERSI = new URL(document.currentScript.src).search;                  // ?v=… dari jadwal.html diteruskan ke worker, supaya mesinnya tidak tertinggal di cache
 
   /** sim: simulasi yang sedang dibuka; letak: Map letaknya; semua: [kunci]; nama(kunci): teks; pasang(perubahan): dipasang sebagai satu langkah urung. */
   J.halaman.susun = ({ sim, letak, semua, nama, pasang }) => {
@@ -25,11 +26,11 @@
     function jalan() {
       isi.innerHTML = `<div class="jd-maju" aria-hidden="true"><i></i></div><p id="susunTeks" role="status">Menyiapkan…</p><div class="jd-kaki-form"><button type="button" class="btn-mini" data-tutup>Batal</button><button type="button" class="btn-mini" id="susunCukup" disabled>Cukup, pakai yang terbaik</button></div>`;
       const gagal = (x) => { berhenti(); isi.innerHTML = `<p>Penyusun tidak bisa dijalankan${x ? ` (${esc(x)})` : ""}. Muat ulang halaman dengan Ctrl+F5, lalu coba lagi.</p><div class="jd-kaki-form"><button type="button" class="btn-mini" data-tutup>Tutup</button></div>`; };
-      try { kerja = new Worker("js/jadwal-susun-mesin.js"); } catch (e) { gagal(e.message); return; }
+      try { kerja = new Worker(`js/jadwal-susun-mesin.js${VERSI}`); } catch (e) { gagal(e.message); return; }
       kerja.onerror = (e) => { e.preventDefault(); gagal(e.message); };
       kerja.onmessage = ({ data }) => {
         if (data.tipe === "selesai") { berhenti(); hasil(data); return; }
-        $("#susunTeks", w).textContent = keadaan(data); $(".jd-maju i", w).style.width = `${Math.min(97, 8 + (data.detik / data.batas) * 89)}%`; $("#susunCukup", w).disabled = data.keras === undefined;
+        $("#susunTeks", w).textContent = keadaan(data); $(".jd-maju i", w).style.width = `${Math.round(6 + data.maju * 91)}%`; $("#susunCukup", w).disabled = data.keras === undefined;
       };
       const dasar = J.D.simulasi.find((s) => s.jenis === "kuliah" && s.final) || J.sim("kuliah");
       kerja.postMessage({ jenis: sim.jenis, ulang, awal: new Map(ada.map((k) => [k, letak.get(k)])), izin: sim.izinSet, aturan: kuliah ? null : J.aturanUjian(sim), letakKuliah: kuliah || !dasar ? new Map() : dasar.pos,
@@ -52,6 +53,7 @@
     w.addEventListener("click", (e) => { if (e.target.closest("#susunMulai")) jalan(); else if (e.target.closest("#susunCukup")) { e.target.closest("#susunCukup").disabled = true; kerja.postMessage("berhenti"); } });
     awal();
   };
-  /** Tombol di kepala daftar "Belum dijadwalkan" (dipakai kedua papan). */
-  J.tombolSusun = (sisa) => `<button type="button" class="btn-mini${sisa ? " primer" : ""}" data-aksi="susun">Susun otomatis</button>`;
+  /** Tombol di kepala daftar "Belum dijadwalkan" (dipakai kedua papan): dua cara mengisi papan. */
+  J.tombolSusun = (sisa) => `<div class="laci-isi-papan"><button type="button" class="btn-mini${sisa ? " primer" : ""}" data-aksi="susun">Susun otomatis</button><button type="button" class="tautan" data-aksi="ambil">Ambil dari semester lain</button></div>`;
+  J.hidupkanLaci = (laci, pilihan) => laci.addEventListener("click", (e) => { const a = e.target.closest("[data-aksi]"); if (!a) return; if (a.dataset.aksi === "susun") J.halaman.susun(pilihan()); else if (a.dataset.aksi === "ambil") J.halaman.ambil(pilihan().sim.jenis); });
 })();

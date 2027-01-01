@@ -49,6 +49,7 @@ select pg_temp.harus_gagal($q$select pesanruang.jd_simpan_semester('2026-2', pg_
 select pg_temp.harus_gagal($q$select pesanruang.jd_simpan_semester('2026-2', pg_temp.kalender('{"kuliah_mulai":"31-02-2027"}'))$q$, 'tanggal ngawur', '22023');
 select pg_temp.harus_gagal($q$select pesanruang.jd_simpan_semester('2026-2', pg_temp.kalender('{"bawaan":{"S1W":[0,70]}}'))$q$, 'bawaan jumlah kelas 0', '22023');
 select pg_temp.cek(pesanruang.jd_simpan_semester('2026-2', pg_temp.kalender()) @> '{"ok":true,"baru":true}', 'semester Genap 2026/2027 disiapkan');
+reset role; select pg_temp.tanpa_istirahat(); set role authenticated;
 select pg_temp.cek((select count(*) from jsonb_array_elements(pg_temp.data() -> 'ruang_luar') r where (r ->> 'bebas')::boolean) = 2 and pg_temp.sim('Simulasi 1') is not null, 'semester baru: 2 ruang bersama (SGLC menyusul, Lapangan) + Simulasi 1');
 select pg_temp.cek(pg_temp.data() -> 'semester' ->> 'label' = 'Genap 2026/2027' and pg_temp.data() -> 'semester' -> 'bawaan' -> 'S1W' = '[2,70]' and pg_temp.data() -> 'semester' -> 'slot_tutup' = '[506]', 'bawaan: wajib 2 kelas x 70, Jumat slot 6 ditutup');
 select pesanruang.jd_simpan_semester('2026-2', pg_temp.kalender('{"jumat_tutup":false}'));

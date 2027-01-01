@@ -159,7 +159,11 @@ def uji_mk(p):
     p.locator("#tabelMk [data-pilih]").first.check(); cek("1 mata kuliah dipilih" in p.locator("#mkTerpilih").inner_text(), "pilih MK untuk aksi massal"); p.click("#mkBatal")
 
 
+LAMA = """update pesanruang.jd_semester set aturan = jsonb_set(aturan, '{tingkat,sglc}', '1') || '{"sglc":{"semester":[1,2],"mk":[]},"briefing":[]}'"""   # aturan ruang seperti sebelum 20270101000400; yang baru diuji di uji_ruang
+
+
 def uji_papan(p):
+    db(LAMA); p.reload(); p.wait_for_selector(".jd-tab")
     p.click("[data-langkah=plot]"); p.wait_for_selector("#papan .mx-baris"); n = db("select sum(cardinality(pola)) from pesanruang.jd_kelas")[0][0]
     cek(f"0 dari {n} pertemuan" in p.locator("[data-langkah=plot]").inner_text() and p.locator("#laci .blok").count() == n, f"papan kosong, {n} pertemuan di laci")
     cek(p.locator("#panelKet").is_visible() and p.locator("#panelKet .jd-legenda li").count() >= 5, "keterangan papan terbuka pada kunjungan pertama")
@@ -316,7 +320,7 @@ def uji_aturan(p):
     p.click("#btnMasalah"); t = p.locator("#panelMasalah").inner_text(); cek("Imbauan 1" in t and "Jumat 09.00–11.00 dianjurkan kosong untuk kuliah umum" in t and p.locator("[data-izin]").count() == 0, "daftar masalah: kelompok Imbauan"); p.click("#btnMasalah")
     # dialog
     p.click("#btnAturan"); p.wait_for_selector("#fAtur"); p.wait_for_timeout(500)
-    cek(p.locator("#atrUrut li").count() == 18 and p.locator("#atrUrut .tetap").count() == 4 and [x.split("\n")[0] for x in p.locator("#atrUrut h4").all_inner_texts()][0].startswith("Wajib") and p.locator("[data-isi]:visible").count() == 1, "dialog aturan: 18 aturan kuliah berurutan, 4 selalu wajib")
+    cek(p.locator("#atrUrut li").count() == 23 and p.locator("#atrUrut .tetap").count() == 4 and [x.split("\n")[0] for x in p.locator("#atrUrut h4").all_inner_texts()][0].startswith("Wajib") and p.locator("[data-isi]:visible").count() == 1, "dialog aturan: 23 aturan kuliah berurutan, 4 selalu wajib")
     p.click("[data-bag=ujian]"); cek(p.locator("#atrUrut li").count() == 10, "10 aturan ujian"); p.click("[data-bag=kuliah]")
     p.select_option("[data-tk=jamkosong]", "3"); cek("Jam yang dianjurkan kosong" in p.locator("#atrUrut h4.keras + ol").inner_text() and p.locator("[data-bawaan]").count() == 1, "tingkat dinaikkan: aturannya pindah ke kelompok Wajib"); shot(p, "14_aturan_urut")
     p.click("#fAtur [data-tab=ft]"); ft = p.locator("#atrFt tr[data-i]"); cek(ft.count() == 5 and "Belum ada di SIPORTO" in ft.nth(0).inner_text() and "07.00–09.30" in ft.nth(0).inner_text(), "jadwal pasti: 5 MK FT, nama yang belum ada di SIPORTO ditandai")
@@ -348,6 +352,67 @@ def uji_aturan(p):
     p.click("[data-sim=hapus]"); swal_ok(p); p.wait_for_timeout(900); db("update pesanruang.jd_semester set aturan = '{}'"); cek(aturan()["tingkat"]["jamkosong"] == 1 and len(aturan()["bracket"]) == 5, "aturan dikembalikan ke bawaan untuk uji berikutnya")
 
 
+def uji_istirahat(p):
+    """Batas kelas per hari dan jeda (permintaan Calvin 1 Jan 2027 malam), saat kotak diletakkan sendiri."""
+    p.click("[data-sim=baru]"); p.wait_for_selector(".swal2-input"); p.fill(".swal2-input", "Istirahat"); swal_ok(p); p.wait_for_timeout(900)
+    p.click("[data-tampilan=ruang]"); p.click("[data-hari-tab='1']"); laci(p, "4A Sistem Informasi Geografis").click(); sel(p, "D:III.5", 1).click(); tersimpan(p)
+    laci(p, "4A Praktikum Sistem Informasi Geografis").click(); k = lambda s: sel(p, "D:III.5", s).get_attribute("class"); cek("hati" in k(3) and "hati" not in k(4) and "hati" not in k(7), f"menempel pada kuliah 4A sebelumnya: kuning; berselang satu slot: tidak {k(3)!r} {k(4)!r}"); shot(p, "18_jeda")
+    sel(p, "D:III.5", 3).click(); tersimpan(p); p.click("#btnMasalah"); t = p.locator("#panelMasalah").inner_text(); cek("Mahasiswa 4A tidak punya jeda: 4A Sistem Informasi Geografis (Senin 07.15–08.55) lalu 4A Praktikum Sistem Informasi Geografis (09.00–11.30)" in t, f"daftar masalah menyebut urutan kelasnya {t[:200]!r}"); p.click("#btnMasalah")
+    p.click("#btnAturan"); p.wait_for_selector("#fAtur"); p.click("[data-tab=istirahat]"); cek([p.input_value(f"[name=ist_{x}]") for x in ("maks", "maks_dosen", "jeda")] == ["3", "3", "40"], "dialog: 3 kelas sehari, jeda 40 menit"); p.fill("[name=ist_maks]", "1"); p.fill("[name=ist_jeda]", "0"); p.locator("[name=ist_jeda]").press("Tab"); shot(p, "18a_batas_harian")
+    p.click("[data-tab=urut]"); t = p.locator("#atrUrut").inner_text(); cek("batas kelas per hari (1 kelas)" in t and "di antara dua kelas (0 menit)" in t, "urutan prioritas menyebut angkanya"); p.click("#fAtur button[type=submit]"); p.wait_for_selector("#modalUtama", state="hidden"); p.wait_for_selector("#papan .mx-baris"); p.wait_for_timeout(300)
+    cek(db("select aturan -> 'istirahat' from pesanruang.jd_semester where kode = '2026-2'")[0][0] == {"maks": 1, "maks_dosen": 3, "jeda": 0}, "batas dan jeda tersimpan"); p.click("#btnMasalah"); t = p.locator("#panelMasalah").inner_text(); cek("Mahasiswa 4A punya 2 kelas hari Senin (batas 1)" in t and "tidak punya jeda" not in t, "batas 1 kelas: dua kelas sehari disebut; jeda 0 tidak diperiksa"); p.click("#btnMasalah")
+    db("update pesanruang.jd_semester set aturan = aturan || '{\"istirahat\":{\"maks\":3,\"maks_dosen\":3,\"jeda\":40}}'"); p.reload(); p.wait_for_selector("#laci [data-aksi=susun]")
+    p.click("#laci [data-aksi=susun]"); p.check("[name=cara][value=ulang]"); p.click("#susunMulai"); p.wait_for_selector("#susunPasang", timeout=90000); cek("Semua aturan terpenuhi" in p.locator("#susunIsi").inner_text(), "susun otomatis juga mematuhi batas harian dan jeda"); p.click("#susunPasang"); p.wait_for_selector("#modalUtama", state="hidden"); tersimpan(p)
+    cek(db("select count(*) from pesanruang.jd_simulasi s cross join lateral private.jd_periksa(s.id) m where s.nama = 'Istirahat' and m.jenis in ('maksmhs','jedamhs','maksdosen','jedadosen')")[0][0] == 0, "database: tidak ada kelas menempel atau lebih dari 3 sehari")
+
+
+def uji_ruang(p):
+    """Ruang briefing praktikum (1.1) dan daftar kuliah di SGLC, dengan aturan bawaan."""
+    db("update siporto.mata_kuliah set nama = 'Praktikum Survei GNSS Uji' where nama = 'Praktikum Sistem Informasi Geografis'"); p.reload(); p.wait_for_selector("#laci [data-aksi=susun]")
+    p.click("[data-sim=baru]"); p.wait_for_selector(".swal2-input"); p.fill(".swal2-input", "Ruang"); swal_ok(p); p.wait_for_timeout(900); p.click("[data-tampilan=ruang]"); p.click("[data-hari-tab='2']")
+    cek(p.locator(".mx-baris[data-baris='D:1.1'] .mx-nama").inner_text().split("\n")[-1] == "untuk briefing praktikum", "1.1 diberi keterangan briefing praktikum")
+    lap = db("select 'L:' || id from pesanruang.jd_ruang where semester = '2026-2' and nama = 'Lapangan'")[0][0]; sg = db("select 'L:' || id from pesanruang.jd_ruang where semester = '2026-2' and nama like 'SGLC (%%'")[0][0]; k = lambda r, x=1: sel(p, r, x).get_attribute("class")
+    laci(p, "2A Hitung Perataan Uji").click(); cek("hati" in k("D:1.1") and "boleh" in k("D:III.5") and "hati" in k(sg), f"MK semester 2 yang tidak terdaftar: III.5 hijau, 1.1 dan SGLC kuning {k('D:1.1')!r} {k('D:III.5')!r} {k(sg)!r}"); shot(p, "20_ruang")
+    sel(p, "D:1.1", 1).click(); tersimpan(p); p.click("#btnMasalah"); cek("1.1 disisihkan untuk briefing praktikum" in p.locator("#panelMasalah").inner_text() and bentrok(p)[0] == "0", "tetap bisa dipakai bila terpaksa: hanya perhatian"); p.click("#btnMasalah"); p.click("#btnUrung"); tersimpan(p)
+    # praktikum lapangan: briefing otomatis di 1.1, kecuali sedang dipakai
+    laci(p, "4A Praktikum Survei GNSS Uji").click(); sel(p, lap, 7).click(); tersimpan(p); arah = lambda l: db("select q.hari, q.slot, q.arah from pesanruang.jd_posisi q join pesanruang.jd_simulasi s on s.id = q.simulasi_id and s.nama = 'Ruang' join pesanruang.jd_kelas k on k.id = q.kelas_id and k.label = %s join pesanruang.jd_mk m on m.id = k.jd_mk join siporto.mata_kuliah c on c.id = m.mk_id where c.nama = 'Praktikum Survei GNSS Uji'", l)[0]
+    cek(arah("A") == (2, 7, "1.1") and p.locator("#papan .blok[data-arah]").inner_text().startswith("Briefing"), f"praktikum di Lapangan langsung mendapat briefing di 1.1 {arah('A')}")
+    p.click("[data-hari-tab='3']"); laci(p, "Infrastruktur Uji").click(); sel(p, "D:1.1", 7).click(); tersimpan(p); laci(p, "4B Praktikum Survei GNSS Uji").click(); sel(p, lap, 7).click(); tersimpan(p); cek(arah("B") == (3, 7, None) and bentrok(p)[0] in "01", f"1.1 sudah dipakai di jam itu: tanpa ruang briefing, tidak menabrak {arah('B')}"); shot(p, "20a_briefing")
+    # dialog
+    p.click("#btnAturan"); p.wait_for_selector("#fAtur"); p.click("[data-tab=sglc]"); p.wait_for_function("document.querySelectorAll('#atrSglc small').length === 7"); cek(p.locator("[name=sglcSem]:checked").count() == 1 and p.locator("[name=sglcSem][value='1']").is_checked() and p.locator("[name=sglcMk]").count() == 7 and p.locator("[name=sglcMk]").nth(5).input_value() == "Keterampilan Masa Depan Berkelanjutan", "dialog: semester 1 dan tujuh MK di SGLC"); shot(p, "20b_sglc")
+    p.locator("#atrSglc [data-hapus]").first.click(); cek(p.locator("[name=sglcMk]").count() == 6, "MK bisa dihapus dari daftar"); p.click("[data-tambah=sglc]"); p.locator("[name=sglcMk]").last.fill("kalkulus uji"); p.locator("[name=sglcMk]").last.press("Tab"); cek("Semester 2" in p.locator("#atrSglc > div").last.inner_text(), "nama yang ditambahkan dicocokkan dengan SIPORTO")
+    p.click("[data-tab=ruang]"); cek(p.locator("[data-briefing]:checked").evaluate_all("xs => xs.map(x => x.value)") == ["1.1"], "dialog: ruang briefing 1.1"); p.check("[data-briefing][value='III.2']"); shot(p, "20c_ruang_briefing"); p.click("#fAtur button[type=submit]"); p.wait_for_selector("#modalUtama", state="hidden"); p.wait_for_timeout(400)
+    a = db("select aturan from pesanruang.jd_semester where kode = '2026-2'")[0][0]; cek(a["briefing"] == ["1.1", "III.2"] and a["sglc"]["semester"] == [1] and "kalkulus uji" in a["sglc"]["mk"] and "Aljabar Linear" not in a["sglc"]["mk"], "daftar tersimpan")
+    p.click("[data-hari-tab='4']"); laci(p, "2A Kalkulus Uji").click(); cek("hati" in k("D:III.5") and "hati" not in k(sg), "MK yang ditambahkan ke daftar: kini SGLC yang dianjurkan"); p.click("[data-langkah=mk]"); p.wait_for_selector("#tabelMk tbody tr[data-mk]"); cek("Kuliah di SGLC" in p.locator("#tabelMk tr", has_text="Kalkulus Uji").first.inner_text(), "tabel MK menyebut kuliah di SGLC")
+    # susun otomatis mengikuti daftar yang sama
+    p.click("[data-langkah=plot]"); p.click("#laci [data-aksi=susun]"); p.check("[name=cara][value=ulang]"); p.click("#susunMulai"); p.wait_for_selector("#susunPasang", timeout=90000); p.click("#susunPasang"); p.wait_for_selector("#modalUtama", state="hidden"); tersimpan(p)
+    cek(db("select count(*) from pesanruang.jd_simulasi s cross join lateral private.jd_periksa(s.id) m where s.nama = 'Ruang' and m.jenis in ('sglc','ruangbriefing')")[0][0] == 0 and arah("A")[2] in ("1.1", "III.2") and arah("B")[2] in ("1.1", "III.2"), f"susun otomatis: kuliah di tempatnya, kedua praktikum mendapat ruang briefing {arah('A')} {arah('B')}")
+    p.click("[data-sim=hapus]"); swal_ok(p); p.wait_for_timeout(900); db("update siporto.mata_kuliah set nama = 'Praktikum Sistem Informasi Geografis' where nama = 'Praktikum Survei GNSS Uji'"); db("update pesanruang.jd_semester set aturan = '{}'"); p.reload(); p.wait_for_selector("#pilihSim")
+    p.select_option("#pilihSim", label="Istirahat"); p.wait_for_selector("#laci [data-aksi=susun]")
+
+
+def uji_ambil(p):
+    """Jadwal Genap 2026/2027 dipakai lagi di Genap 2027/2028."""
+    p.click("#laci [data-aksi=ambil]"); p.wait_for_selector("#modalIsi p"); cek("Belum ada semester genap lain" in p.locator("#modalIsi").inner_text(), "belum ada semester genap lain: dijelaskan"); p.click("#modalIsi [data-tutup]")
+    p.select_option("#pilihSemester", "+"); p.wait_for_selector("#fKal"); p.fill("#kalTahun", "2027"); p.check("[name=smt][value='2']", force=True); p.wait_for_timeout(200); p.click("#fKal button[type=submit]"); p.wait_for_selector("#modalUtama", state="hidden"); p.wait_for_function("document.querySelector('#pilihSemester').value === '2027-2'")
+    p.click("[data-langkah=mk]"); p.wait_for_selector("#btnAmbil"); p.click("#btnAmbil"); p.wait_for_selector("#ambKirim:not([disabled])")
+    n = db("select count(*) from pesanruang.jd_posisi p join pesanruang.jd_simulasi s on s.id = p.simulasi_id where s.nama = 'Istirahat'")[0][0]; m = db("select count(*) from pesanruang.jd_mk where semester = '2026-2'")[0][0]
+    p.select_option("#ambSim", label="Istirahat"); p.wait_for_timeout(150); t = p.locator("#ambIsi").inner_text(); cek(p.locator("#ambSem option").all_inner_texts() == ["Genap 2026/2027"] and f"{n} dari {n} pertemuan" in t and f"Tambahkan {m} mata kuliah" in t and p.locator("#ambKirim").inner_text() == "Pasang ke Simulasi 1", f"ringkasan sebelum diambil {t[:160]!r}"); shot(p, "19_ambil")
+    p.uncheck("#ambTambah"); cek(p.locator("#ambKirim").is_disabled() and "0 dari 0" in p.locator("#ambIsi").inner_text(), "tanpa menambah mata kuliah: belum ada yang bisa dipakai"); p.check("#ambTambah")
+    p.click("#ambKirim"); p.wait_for_selector("#modalJudul:has-text('sudah diambil')", timeout=20000); t = p.locator("#modalIsi").inner_text(); cek(f"{n} dari {n} pertemuan terpasang di Simulasi 1, tanpa bentrok" in t, f"hasilnya diringkas {t[:120]!r}"); shot(p, "19a_diambil"); p.click("#modalIsi [data-tutup]")
+    sama = """select count(*) from pesanruang.jd_posisi a join pesanruang.jd_simulasi s on s.id = a.simulasi_id and s.nama = 'Istirahat' join pesanruang.jd_kelas k on k.id = a.kelas_id join pesanruang.jd_mk m on m.id = k.jd_mk
+      join pesanruang.jd_mk m2 on m2.semester = '2027-2' and m2.mk_id = m.mk_id and m2.program = m.program join pesanruang.jd_kelas k2 on k2.jd_mk = m2.id and k2.jenis = k.jenis and k2.label = k.label and k2.kuota = k.kuota and k2.pola = k.pola
+      join pesanruang.jd_posisi b on b.kelas_id = k2.id and b.ke = a.ke and b.hari = a.hari and b.slot = a.slot and b.ruang is not distinct from a.ruang and (a.ruang_luar is null) = (b.ruang_luar is null)"""
+    cek(db(sama)[0][0] == n and p.locator("#laci .blok").count() == 0 and p.locator("#papan .mx-baris").count() > 0, f"{n} pertemuan di hari, jam, dan ruang yang sama; papan langsung terbuka")
+    cek(db("select count(*) from (select orang_id, k.label, m.mk_id, m.program, k.jenis from pesanruang.jd_pengampu g join pesanruang.jd_kelas k on k.id = g.kelas_id join pesanruang.jd_mk m on m.id = k.jd_mk where m.semester = '2026-2' except select orang_id, k.label, m.mk_id, m.program, k.jenis from pesanruang.jd_pengampu g join pesanruang.jd_kelas k on k.id = g.kelas_id join pesanruang.jd_mk m on m.id = k.jd_mk where m.semester = '2027-2') x")[0][0] == 0, "dosennya ikut")
+    # ujian: hari ujian ke-n
+    p.click(".jd-tab [data-tab=ujian]"); p.wait_for_selector("#btnAmbil"); p.click("#btnAmbil"); p.wait_for_selector("#ambKirim:not([disabled])"); t = p.locator("#ambIsi").inner_text(); u = db("select count(*) from pesanruang.jd_ujian u join pesanruang.jd_simulasi s on s.id = u.simulasi_id where s.semester = '2026-2' and s.jenis = 'uts' and s.final")[0][0]
+    p.click("#ambKirim"); p.wait_for_selector("#modalJudul:has-text('sudah diambil')", timeout=20000); shot(p, "19b_uts_diambil"); p.click("#modalIsi [data-tutup]"); b = db("select count(*), min(u.tanggal)::text from pesanruang.jd_ujian u join pesanruang.jd_simulasi s on s.id = u.simulasi_id where s.semester = '2027-2'")[0]
+    cek(b[0] >= 1 and (u == 0 or b[0] == u) and b[1] >= "2028-" and "ujian" in t and p.locator("#papan .blok").count() == b[0], f"UTS diambil: {b[0]} ujian, tanggalnya menyesuaikan kalender baru (mulai {b[1]})")
+    p.click("#btnKalender"); p.wait_for_selector("#kalHapus"); p.click("#kalHapus"); p.wait_for_timeout(300); swal_ok(p); p.wait_for_function("document.querySelector('#pilihSemester').value === '2026-2'"); db("delete from pesanruang.jd_simulasi where nama = 'Istirahat'"); db("update pesanruang.jd_semester set aturan = '{}'"); p.reload(); p.wait_for_selector(".jd-tab")
+    cek(db("select count(*) from pesanruang.jd_semester")[0][0] == 1, "semester percobaan dihapus lagi")
+
+
 def uji_pemantau(b):
     p = buka(b, LIHAT, "Pemantau"); p.goto(HAL + "#kuliah/plot"); p.wait_for_selector("#papan .mx-baris")
     cek(p.locator("[data-sim]").count() == 0 and p.locator("#btnUrung").count() == 0, "pemantau: tanpa tombol ubah"); p.select_option("#pilihSim", label="Simulasi 1"); p.wait_for_timeout(300)
@@ -364,10 +429,10 @@ def uji_ponsel(b):
         p.goto(HAL + h); p.reload(); p.wait_for_selector(s); p.wait_for_timeout(300); cek(p.evaluate("document.documentElement.scrollWidth") <= 391, f"ponsel {h}: tidak melebar")
     lebar = "[document.documentElement.scrollWidth, document.querySelector('#modalUtama').scrollWidth, document.querySelector('#modalUtama .modal-content').getBoundingClientRect().right]"
     p.click("#btnAturan"); p.wait_for_selector("#fAtur")
-    for t in ("urut", "ft", "kosong", "ruang"): p.click(f"#fAtur [data-tab={t}]"); p.wait_for_timeout(120); w = p.evaluate(lebar); cek(max(w) <= 391, f"ponsel: dialog aturan, bagian {t}, tidak melebar {w}"); shot(p, f"12_aturan_{t}")
+    for t in ("urut", "istirahat", "ft", "sglc", "kosong", "ruang"): p.click(f"#fAtur [data-tab={t}]"); p.wait_for_timeout(120); w = p.evaluate(lebar); cek(max(w) <= 391, f"ponsel: dialog aturan, bagian {t}, tidak melebar {w}"); shot(p, f"12_aturan_{t}")
     p.click("#modalUtama .close"); p.click("#btnMengulang"); p.wait_for_selector("#ulIsi"); w = p.evaluate(lebar); cek(max(w) <= 391, f"ponsel: cek mengulang tidak melebar {w}"); p.click("#modalUtama .close")
     p.select_option("#pilihSim", label="Simulasi 1"); p.wait_for_timeout(300); k = laci(p, "4A Geodesi Uji"); k.scroll_into_view_if_needed(); k.tap(); p.wait_for_selector("#barPilih:not([hidden])"); shot(p, "12_ponsel")
-    c = p.locator(".sel.boleh").first; c.scroll_into_view_if_needed(); q = c.bounding_box(); p.touchscreen.tap(q["x"] + 10, q["y"] + 10); p.wait_for_timeout(200); tersimpan(p); cek(posisi("4A Geodesi Uji") is not None, f"ponsel: ketuk kotak lalu ketuk sel {posisi('4A Geodesi Uji')}"); ctx.close()
+    c = p.locator(".sel.boleh").first; c.evaluate("e => e.scrollIntoView({ block: 'center', inline: 'center' })"); p.wait_for_timeout(200); q = c.bounding_box(); p.touchscreen.tap(q["x"] + 10, q["y"] + 10); p.wait_for_timeout(200); tersimpan(p); cek(posisi("4A Geodesi Uji") is not None, f"ponsel: ketuk kotak lalu ketuk sel {posisi('4A Geodesi Uji')}"); ctx.close()
 
 
 def uji_tablet(b):
@@ -390,7 +455,7 @@ def uji_tablet(b):
 def main():
     with sync_playwright() as pw:
         b = pw.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
-        uji_akses(b); p = buka(b); uji_semester_impor(p); uji_mk(p); uji_papan(p); uji_final_terbit(p); uji_ujian(p); uji_aturan(p); uji_pemantau(b); uji_ponsel(b); uji_tablet(b); b.close()
+        uji_akses(b); p = buka(b); uji_semester_impor(p); uji_mk(p); uji_papan(p); uji_final_terbit(p); uji_ujian(p); uji_aturan(p); uji_istirahat(p); uji_ruang(p); uji_ambil(p); uji_pemantau(b); uji_ponsel(b); uji_tablet(b); b.close()
     cek(not errors, f"tidak ada galat konsol/halaman {errors[:4]}")
     print(f"LULUS uji_ui_jadwal ({len(ok)})")
 

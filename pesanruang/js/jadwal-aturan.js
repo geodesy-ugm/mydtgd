@@ -2,11 +2,11 @@
    Simulasi Jadwal — mesin aturan (tanpa DOM; dipakai halaman jadwal.html dan uji Node)
    --------------------------------------------------------------------------
    Aturan yang sama ditegakkan di database saat simulasi difinalkan
-   (private.jd_periksa & private.jd_periksa_ujian, migrasi 20270101000200). Ubah keduanya bersama-sama;
+   (private.jd_periksa & private.jd_periksa_ujian, migrasi 20270101000300). Ubah keduanya bersama-sama;
    supabase/tests/uji_jadwal_aturan.js membandingkan hasil keduanya pada jadwal acak.
 
    Blok  = satu pertemuan mingguan satu kelas. Kunci blok = "<id kelas>:<pertemuan ke>".
-   Posisi = { h: hari 1–6, s: slot awal 1–12, r: kunci ruang | null, a: kode ruang pengarahan | null, k: terkunci }
+   Posisi = { h: hari 1–6, s: slot awal 1–12, r: kunci ruang | null, a: kode ruang briefing | null, k: terkunci }
    Kunci ruang: "D:III.1" = ruang departemen (Pesan Ruang), "L:<uuid>" = ruang di luar departemen (SGLC, lapangan).
 
    Semua aturan ada di daftar ATURAN, urut dari yang didahulukan. Tingkatnya diatur per semester (Aturan jadwal):
@@ -54,9 +54,14 @@
     { id: "jambracket", tk: 2, izin: true, label: "Jam MK FT", nama: "Jam MK bersama FT tidak dipakai MK lain seangkatan" },
     { id: "tanparuang", tk: 2, izin: true, label: "Tanpa ruang", nama: "Semua pertemuan punya ruang" },
     { id: "kapasitasprak", tk: 2, izin: true, label: "Kapasitas", nama: "Kuota kelas praktikum muat di ruangnya" },
+    { id: "maksmhs", tk: 2, izin: true, label: "Kelas sehari", nama: "Mahasiswa sekelas tidak melebihi batas kelas per hari" },
+    { id: "jedamhs", tk: 2, izin: true, label: "Jeda", nama: "Mahasiswa sekelas punya jeda di antara dua kelas" },
+    { id: "ruangbriefing", tk: 2, izin: true, label: "Ruang briefing", nama: "Ruang briefing praktikum tidak dipakai kuliah" },
+    { id: "sglc", tk: 2, izin: true, label: "SGLC", nama: "Kuliah di SGLC dan di departemen sesuai daftarnya" },
     { id: "jamkosong", tk: 1, izin: true, label: "Jam kosong", nama: "Jam yang dianjurkan kosong tidak dipakai kuliah" },
     { id: "ruangprioritas", tk: 1, izin: true, label: "Ruang prioritas", nama: "Ruang prioritas dipakai program yang diutamakan" },
-    { id: "sglc", tk: 1, izin: true, label: "SGLC", nama: "MK teori tahun pertama di SGLC" },
+    { id: "maksdosen", tk: 1, izin: true, label: "Mengajar sehari", nama: "Dosen tidak melebihi batas kelas per hari" },
+    { id: "jedadosen", tk: 1, izin: true, label: "Jeda dosen", nama: "Dosen punya jeda di antara dua kelas" },
     { id: "jenisruang", tk: 1, izin: true, label: "Jenis ruang", nama: "Teori di ruang kelas, praktikum di laboratorium" },
     { id: "u_mahasiswa", tk: 3, tetap: true, izin: true, label: "Mahasiswa", nama: "Satu angkatan tidak punya dua ujian bersamaan" },
     { id: "u_ruang", tk: 3, tetap: true, label: "Ruang", nama: "Satu ruang dipakai satu ujian" },
@@ -70,7 +75,13 @@
     { id: "u_tanparuang", tk: 2, izin: true, label: "Tanpa ruang", nama: "Semua ujian punya ruang" },
   ];
   const PETA_ATURAN = new Map(ATURAN.map((a, i) => [a.id, { ...a, urut: i }]));
-  const lengkapiAturan = (a) => ({ bracket: [], iup: false, kosong: [], ruang: {}, ...(a || {}), tingkat: { ...Object.fromEntries(ATURAN.map((x) => [x.id, x.tk])), ...((a || {}).tingkat || {}) } });
+  /** sglc: kuliah teori S1 yang diadakan di SGLC = semua MK semester tertentu + MK yang disebut namanya; yang lain di departemen. briefing: kode ruang yang disisihkan untuk briefing praktikum. */
+  const diSglc = (atur, m) => m.program === "S1" && (atur.sglc.semester.includes(m.ke) || atur.sglc.mk.some((x) => samaNama(x, m.nama)));
+  /** Praktikum yang dikerjakan di lapangan (dikenali dari namanya), bukan di laboratorium. Briefing-nya di jam pertama. */
+  const keLapangan = (b) => b.jenis === "praktikum" && /terestris|gnss|hidrografi|topografi|lapangan/i.test(b.judul);
+  /** istirahat: batas kelas per hari untuk satu kelompok mahasiswa dan satu dosen, dan jeda minimal (menit) di antara dua kelas. Istirahat siang 12.20–13.00 (40 menit) dihitung sebagai jeda. */
+  const ISTIRAHAT = { maks: 3, maks_dosen: 3, jeda: 40 };
+  const lengkapiAturan = (a) => ({ bracket: [], iup: false, kosong: [], ruang: {}, briefing: [], sglc: { semester: [1, 2], mk: [] }, ...(a || {}), istirahat: { ...ISTIRAHAT, ...((a && a.istirahat) || {}) }, tingkat: { ...Object.fromEntries(ATURAN.map((x) => [x.id, x.tk])), ...((a || {}).tingkat || {}) } });
   const tingkat = (atur, id) => (PETA_ATURAN.get(id).tetap ? 3 : atur.tingkat[id]);
   /** Jadwal pasti fakultas untuk satu MK (menurut nama di SIPORTO), atau null. Berlaku untuk S1 reguler, dan IUP bila dinyalakan. */
   const cariBracket = (atur, m) => (m.program === "S1" || (m.program === "IUP" && atur.iup) ? atur.bracket.find((b) => samaNama(b.mk, m.nama)) || null : null);
@@ -79,10 +90,10 @@
   function siapkan(D) {
     const atur = lengkapiAturan(D.semester.aturan);
     const mk = new Map(D.mk.map((m) => [m.id, m]));
-    D.mk.forEach((m) => { m.bracket = cariBracket(atur, m); });
+    D.mk.forEach((m) => { m.bracket = cariBracket(atur, m); m.sglc = diSglc(atur, m); });
     const dosen = new Map(D.dosen.map((d) => [d.id, d]));
     const ruang = new Map();
-    D.ruang.forEach((r) => ruang.set("D:" + r.kode, { kunci: "D:" + r.kode, kode: r.kode, nama: r.nama, kapasitas: r.kapasitas, kelompok: r.kelompok, bebas: !!r.bebas, jatah: null, luar: false, aktif: r.aktif !== false,
+    D.ruang.forEach((r) => ruang.set("D:" + r.kode, { kunci: "D:" + r.kode, kode: r.kode, nama: r.nama, kapasitas: r.kapasitas, kelompok: r.kelompok, bebas: !!r.bebas, jatah: null, luar: false, aktif: r.aktif !== false, briefing: atur.briefing.includes(r.kode),
       prioritas: atur.ruang[r.kode] && atur.ruang[r.kode].length ? atur.ruang[r.kode] : null }));
     D.ruang_luar.forEach((r) => ruang.set("L:" + r.id, { kunci: "L:" + r.id, id: r.id, nama: r.nama, lengkap: r.gedung === "Luar ruang" || r.nama.toLowerCase().includes(r.gedung.toLowerCase()) ? r.nama : `${r.gedung} ${r.nama}`, kapasitas: r.kapasitas, kelompok: "luar", gedung: r.gedung, bebas: !!r.bebas,
       jatah: r.jatah && r.jatah.length ? new Set(r.jatah) : null, luar: true, aktif: true, prioritas: null }));
@@ -110,6 +121,9 @@
         blok.set(key, { key, kelas: k.id, ke: i + 1, lama, mk: k.mk, m, jenis: k.jenis, kohor: g, kel, sifat: m.sifat || "W", dosen: k.dosen, kuota: k.kuota, judul: k.judul, label: k.label });
       });
     });
+
+    // kelompok mahasiswa tiap blok ("S1|6|A"): dihitung sendiri-sendiri untuk batas kelas per hari
+    blok.forEach((b) => { b.grup = (b.kel || (dasar.has(b.kohor) ? [...dasar.get(b.kohor)] : [""])).map((l) => `${b.kohor}|${l}`); });
 
     // jam MK bersama FT per angkatan: hari x 10 + sesi → nama MK. Hanya angkatan yang semester ini memang punya MK itu.
     const jamBracket = new Map();
@@ -213,18 +227,52 @@
       if (r.prioritas && !r.prioritas.includes(b.m.program)) tambah("ruangprioritas", `${nama} diprioritaskan untuk ${teksProgram(r.prioritas)}.`);
       if (b.jenis === "praktikum" && (r.kelompok === "kuliah" || r.kelompok === "sidang")) tambah("jenisruang", `Praktikum ditempatkan di ruang kuliah/sidang (${nama}).`);
       if (b.jenis === "teori" && r.kelompok === "lab") tambah("jenisruang", `Kuliah teori ditempatkan di laboratorium (${nama}).`);
-      if (b.jenis === "teori" && b.m.program === "S1" && b.m.ke && b.m.ke <= 2 && !r.luar) tambah("sglc", `Mahasiswa tahun pertama biasanya kuliah di SGLC, bukan di ${nama}.`);
+      if (b.jenis === "teori" && r.briefing) tambah("ruangbriefing", `${nama} disisihkan untuk briefing praktikum sebelum ke lapangan.`);
+      if (b.jenis === "teori" && b.m.program === "S1" && (b.m.sglc ? !r.luar : r.luar && r.gedung !== "Luar ruang")) tambah("sglc", `${b.m.nama} kuliahnya di ${b.m.sglc ? "SGLC" : "departemen"}, bukan di ${nama}.`);
     }
     return out;
   }
 
   /* ------------------------------------------------------------------ pemeriksaan dua blok */
   const bertemu = (p, lp, q, lq) => p.h === q.h && p.s < q.s + lq && q.s < p.s + lp;
-  /** Pemakaian ruang satu blok: ruang utama selama blok, ruang pengarahan (praktikum) hanya slot pertama. */
+  /** Pemakaian ruang satu blok: ruang utama selama blok, ruang briefing (praktikum) hanya slot pertama. */
   const pakai = (b, p) => [p.r && [p.r, p.s, b.lama], p.a && ["D:" + p.a, p.s, 1]].filter(Boolean);
 
+  const menit = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  /** Dua kelas sehari yang tidak bersamaan: apakah mahasiswa atau dosennya langsung pindah tanpa jeda. Dua pertemuan dari kelas yang sama dianggap satu kelas panjang. */
+  function tanpaJeda(K, x, px, y, py) {
+    const min = K.atur.istirahat.jeda, tm = K.tk("jedamhs"), td = K.tk("jedadosen");
+    if (!min || (!tm && !td) || x.kelas === y.kelas) return [];
+    const [a, pa, b, pb] = px.s < py.s ? [x, px, y, py] : [y, py, x, px];
+    if (!a.m.bracket && !b.m.bracket && (pb.s - pa.s - a.lama) * 50 >= min) return [];
+    const mhs = tm && a.kohor === b.kohor && !(a.mk === b.mk && a.jenis === b.jenis) && (!a.kel || !b.kel || iris(a.kel, b.kel)), sama = td ? a.dosen.filter((d) => b.dosen.includes(d)) : [];
+    if (!mhs && !sama.length) return [];
+    const [wa, wb] = [waktuBlok(K, a, pa), waktuBlok(K, b, pb)]; if (menit(wb[0]) - menit(wa[1]) >= min) return [];
+    const [k1, k2] = a.key < b.key ? [a.key, b.key] : [b.key, a.key], kunci = `${k1}|${k2}`, urut = `${a.judul} (${HARI[pa.h]} ${wa.map(jam).join("–")}) lalu ${b.judul} (${wb.map(jam).join("–")})`, out = [];
+    if (mhs) out.push({ jenis: "jedamhs", tk: tm, keras: tm === 3, a: k1, b: k2, kunci: `jedamhs|${kunci}`, teks: `Mahasiswa ${namaKelompok(a.kel ? a : b)} tidak punya jeda: ${urut}.` });
+    if (sama.length) out.push({ jenis: "jedadosen", tk: td, keras: td === 3, a: k1, b: k2, kunci: `jedadosen|${kunci}`, teks: `Dosen ${sama.map((d) => kodeDosen(K, d)).join(", ")} mengajar tanpa jeda: ${urut}.` });
+    return out;
+  }
+  /** Masalah "lebih dari batas per hari". per = Map "G|<grup>" atau "D|<dosen>" → Map kelas → [kunci blok] pada hari h. Kelas (bukan pertemuan) yang dihitung. */
+  function lebihSehari(K, per, h) {
+    const out = [], { maks, maks_dosen: maksD } = K.atur.istirahat, tm = K.tk("maksmhs"), td = K.tk("maksdosen"), kohor = new Map();
+    const nama = (ks) => daftar([...ks.values()].map((xs) => K.blok.get(xs[0]).judul));
+    per.forEach((ks, g) => {
+      if (g[0] === "G") { if (tm && ks.size > maks) { const i = g.lastIndexOf("|"), k = g.slice(2, i); if (!kohor.has(k)) kohor.set(k, []); kohor.get(k).push([g.slice(i + 1), ks]); } return; }
+      if (td && ks.size > maksD) out.push({ jenis: "maksdosen", tk: td, keras: td === 3, a: null, b: null, blok: [...ks.values()].flat(), kunci: `maksdosen|${g.slice(2)}|${h}`, teks: `${kodeDosen(K, g.slice(2))} mengajar ${ks.size} kelas hari ${HARI[h]} (batas ${maksD}): ${nama(ks)}.` });
+    });
+    kohor.forEach((xs, k) => {
+      const [, ks] = xs.slice().sort((a, b) => b[1].size - a[1].size)[0], m = K.blok.get([...ks.values()][0][0]).m, semua = K.dasar.has(k) ? K.dasar.get(k).size : 1;
+      out.push({ jenis: "maksmhs", tk: tm, keras: tm === 3, a: null, b: null, blok: [...new Set(xs.flatMap(([, z]) => [...z.values()].flat()))], kunci: `maksmhs|${k}|${h}`,
+        teks: `Mahasiswa ${namaKelompok({ m, kel: xs.length < semua ? xs.map((z) => z[0]).sort() : null })} punya ${ks.size} kelas hari ${HARI[h]} (batas ${maks}): ${nama(ks)}.` });
+    });
+    return out;
+  }
+  const catatHarian = (per, g, b) => { if (!per.has(g)) per.set(g, new Map()); const m = per.get(g); if (!m.has(b.kelas)) m.set(b.kelas, []); m.get(b.kelas).push(b.key); };
+
   function pasangan(K, x, px, y, py) {
-    if (px.h !== py.h || !bertemu(px, x.lama, py, y.lama)) return [];
+    if (px.h !== py.h) return [];
+    if (!bertemu(px, x.lama, py, y.lama)) return tanpaJeda(K, x, px, y, py);
     const [a, pa, b, pb] = x.key < y.key ? [x, px, y, py] : [y, py, x, px];
     const out = [], kunci = `${a.key}|${b.key}`;
     const di = (q, pq) => `${q.judul} (${HARI[pq.h]} ${jamBlok(K, q, pq)}, ${namaRuang(K, pq.r)})`;
@@ -265,7 +313,11 @@
   function periksa(K, pos, izin) {
     const perHari = new Map(), semua = [];
     pos.forEach((p, key) => { const b = K.blok.get(key); if (!b) return; semua.push(...sendiri(K, b, p)); if (!perHari.has(p.h)) perHari.set(p.h, []); perHari.get(p.h).push([b, p]); });
-    perHari.forEach((xs) => { for (let i = 0; i < xs.length; i++) for (let j = i + 1; j < xs.length; j++) semua.push(...pasangan(K, xs[i][0], xs[i][1], xs[j][0], xs[j][1])); });
+    perHari.forEach((xs, h) => {
+      const per = new Map();
+      for (let i = 0; i < xs.length; i++) { const b = xs[i][0]; b.grup.forEach((g) => catatHarian(per, `G|${g}`, b)); b.dosen.forEach((d) => catatHarian(per, `D|${d}`, b)); for (let j = i + 1; j < xs.length; j++) semua.push(...pasangan(K, b, xs[i][1], xs[j][0], xs[j][1])); }
+      semua.push(...lebihSehari(K, per, h));
+    });
     K.jalur.forEach((j) => { const m = masalahJalur(K, j, (k) => pos.get(k)); if (m) semua.push(m); });
     const [out, perBlok] = kelompokkan(semua, izin);
     return { ...out, perBlok };
@@ -273,12 +325,17 @@
 
   /** Andaikan blok `key` ditaruh di `p`: daftar masalah yang timbul. abaikan = Set blok yang dianggap tidak ada (mis. lawan tukar). */
   function cekTaruh(K, pos, key, p, { abaikan, izin } = {}) {
-    const b = K.blok.get(key), out = sendiri(K, b, p), ada = (k) => (abaikan && abaikan.has(k) ? undefined : pos.get(k));
+    const b = K.blok.get(key), out = sendiri(K, b, p), ada = (k) => (abaikan && abaikan.has(k) ? undefined : pos.get(k)), per = new Map();
+    b.grup.forEach((g) => catatHarian(per, `G|${g}`, b)); b.dosen.forEach((d) => catatHarian(per, `D|${d}`, b));
     pos.forEach((q, kk) => {
       if (kk === key || q.h !== p.h || (abaikan && abaikan.has(kk))) return;
       const c = K.blok.get(kk);
-      if (c) out.push(...pasangan(K, b, p, c, q));
+      if (!c) return;
+      out.push(...pasangan(K, b, p, c, q));
+      if (c.kohor === b.kohor) c.grup.forEach((g) => { if (per.has(`G|${g}`)) catatHarian(per, `G|${g}`, c); });
+      c.dosen.forEach((d) => { if (per.has(`D|${d}`)) catatHarian(per, `D|${d}`, c); });
     });
+    out.push(...lebihSehari(K, per, p.h));
     // jalur yang tertutup karena letak ini (bukan yang memang sudah tertutup oleh blok lain)
     (K.jalurBlok.get(key) || []).forEach((j) => { const m = masalahJalur(K, j, (k) => (k === key ? p : ada(k))); if (m && !masalahJalur(K, j, (k) => (k === key ? undefined : ada(k)))) out.push(m); });
     const [h] = kelompokkan(out, izin);
@@ -385,6 +442,6 @@
     }).sort((x, y) => (x.ke || 99) - (y.ke || 99) || y.tahun - x.tahun || (x.kode < y.kode ? -1 : 1));
   }
 
-  return { ATURAN, PETA_ATURAN, lengkapiAturan, cariBracket, teksBracket, teksProgram, daftar, daftarJalur, dalamBracket, waktuBlok, jamBlok, kena, cekUjian, kenaJumat,
+  return { ATURAN, PETA_ATURAN, lengkapiAturan, cariBracket, teksBracket, teksProgram, daftar, daftarJalur, dalamBracket, waktuBlok, jamBlok, kena, cekUjian, kenaJumat, keLapangan,
     PROGRAM, jenjangProgram, kunciBawaan, labelBawaan, rencanaImpor, HARI, JEDA_SIANG, siapkan, periksa, cekTaruh, sendiri, pasangan, unitUjian, periksaUjian, tanggalBoleh, rentangJam, namaRuang, kodeDosen, namaKelompok, namaAngkatan, pilihan, kohorMk };
 });

@@ -43,7 +43,7 @@
   };
   J.galat = (e) => {
     const m = (e && e.message) || "";
-    if (/Could not find the function|PGRST202|42883/i.test(m + (e && e.code))) return "Fungsi Simulasi Jadwal di database belum lengkap. Jalankan migrasi 20270101000100_pesanruang_jadwal.sql lalu 20270101000200_pesanruang_jadwal_aturan.sql di SQL Editor Supabase.";
+    if (/Could not find the function|PGRST202|42883/i.test(m + (e && e.code))) return "Fungsi Simulasi Jadwal di database belum lengkap. Jalankan migrasi pesanruang_jadwal (20270101000100 sampai 20270101000400) berurutan di SQL Editor Supabase.";
     return U.pesanError(e);
   };
   J.swal = (o) => Swal.fire({ confirmButtonColor: "#1b5fd1", cancelButtonText: "Batal", ...o });

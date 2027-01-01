@@ -21,7 +21,7 @@ function buat(o = {}) {
     ruang_luar: [{ id: "s0", nama: "SGLC (ruang menyusul)", gedung: "SGLC", kapasitas: null, jatah: [], bebas: true }, { id: "lap", nama: "Lapangan", gedung: "Luar ruang", kapasitas: null, jatah: [], bebas: true }] };
   if (o.ubah) o.ubah(D); return A.siapkan(D);
 }
-const jalan = (m) => { while (!m.langkah(150).usai); return m.tuntas(); }, CEPAT = { benih: 7, batas: 12000, putaran: 3000, sabar: 3000 };
+const jalan = (m) => { while (!m.langkah(150).usai); return m.tuntas(); }, CEPAT = { benih: 7, batas: 15000, langkahPerKotak: 500, lamaPutaran: 5000, putaranSabar: 1 };
 const jadi = (awal, h) => { const p = new Map(awal); h.letak.forEach(([k, x]) => p.set(k, x)); return p; };
 
 /* kuliah: papan kosong */
@@ -34,6 +34,27 @@ ok([...pos].every(([k, p]) => { const b = K.blok.get(k); return b.m.ke > 1 || b.
 ok([...K.blok.values()].every((a) => [...K.blok.values()].every((b) => a === b || a.kelas !== b.kelas || pos.get(a.key).h !== pos.get(b.key).h)), "dua pertemuan kelas yang sama tidak di hari yang sama");
 ok(![...pos.values()].some((p) => p.r === "D:RS.1"), "ruang sidang tidak dipakai kuliah");
 
+/* istirahat: paling banyak 3 kelas sehari dan selalu ada jeda, mahasiswa maupun dosen (sudah termasuk "semua aturan terpenuhi" di atas; dihitung ulang di sini tanpa mesin aturan) */
+{
+  const hari = new Map(), langgar = []; pos.forEach((p, k) => { const b = K.blok.get(k); [...(b.kel || ["A", "B"]).map((l) => `${b.m.program}${b.m.ke}${l}`), ...b.dosen].forEach((g) => { const x = `${g}|${p.h}`; if (!hari.has(x)) hari.set(x, []); hari.get(x).push([p.s, p.s + b.lama, b.kelas]); }); });
+  hari.forEach((xs, g) => { xs.sort((a, b) => a[0] - b[0]); if (new Set(xs.map((x) => x[2])).size > 3) langgar.push(`${g} > 3`); xs.forEach((x, i) => { const y = xs[i + 1]; if (y && y[2] !== x[2] && y[0] - x[1] < 1 && x[1] !== 7) langgar.push(`${g} tanpa jeda`); }); });
+  ok(!langgar.length, `paling banyak 3 kelas sehari dan selalu ada jeda, untuk ${hari.size} hari-kelompok mahasiswa dan dosen ${langgar.slice(0, 3)}`);
+}
+/* biaya cepat (tabel) = penilaian JadwalAturan, pada letak acak dan aturan acak */
+{
+  let s = 11; const r = () => ((s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff), pilih = (xs) => xs[Math.floor(r() * xs.length)], DASAR = { 3: 300, 2: 12, 1: 3.5 }, tetap = new Set(["dosen", "mahasiswa", "ruang", "jam"]); let n = 0, beda = 0;
+  for (let u = 0; u < 12; u++) {
+    const acakTk = Object.fromEntries(A.ATURAN.filter((a) => !a.tetap).map((a) => [a.id, Math.floor(r() * 4)])), ist = { maks: pilih([1, 2, 3]), maks_dosen: pilih([1, 2]), jeda: pilih([0, 20, 40, 50, 100]) }, K1 = buat({ aturan: { tingkat: acakTk, istirahat: ist } }), K0 = buat({ aturan: { tingkat: Object.fromEntries(Object.keys(acakTk).map((a) => [a, 0])), istirahat: ist } });
+    const S1 = S.kuliah(K1, new Map(), { bahan: true }), S0 = S.kuliah(K0, new Map(), { bahan: true }), nilai = (K) => { const h = A.periksa(K, S1.pos), x = { t: 0, l: 0 }; [...h.keras, ...h.lunak, ...h.imbauan].forEach((m) => { const b = DASAR[m.tk] * (1.4 - (0.4 * A.PETA_ATURAN.get(m.jenis).urut) / A.ATURAN.length) * (m.jenis.startsWith("maks") ? 0 : 1); x[tetap.has(m.jenis) ? "t" : "l"] += b; }); return x; };
+    let cepat = 0, harian = 0; const wMhs = acakTk.maksmhs, wDos = acakTk.maksdosen;
+    [...K1.blok.keys()].forEach((k) => { const b = K1.blok.get(k), p = { h: pilih([1, 2, 5]), s: 1 + Math.floor(r() * (13 - b.lama)), r: null, a: null, k: false }; if (r() < 0.2) return; cepat += S1.biaya(k, p) - S0.biaya(k, p); S1.pasang(k, p); S0.pasang(k, p); });
+    const per = new Map(); S1.pos.forEach((p, k) => { const b = K1.blok.get(k); [...b.grup.map((g) => "G" + g), ...b.dosen.map((d) => "D" + d)].forEach((g) => { const x = `${g}|${p.h}`; if (!per.has(x)) per.set(x, new Set()); per.get(x).add(b.kelas); }); });
+    const w1 = (tk, id) => (tk ? DASAR[tk] * (1.4 - (0.4 * A.PETA_ATURAN.get(id).urut) / A.ATURAN.length) : 0); per.forEach((ks, g) => { harian += Math.max(0, ks.size - (g[0] === "G" ? ist.maks : ist.maks_dosen)) * (g[0] === "G" ? w1(wMhs, "maksmhs") : w1(wDos, "maksdosen")); });
+    n++; if (Math.abs(cepat - nilai(K1).l - harian) > 0.01) { beda++; console.log("   beda", u, cepat.toFixed(2), (nilai(K1).l + harian).toFixed(2)); }
+  }
+  ok(!beda, `biaya cepat = JadwalAturan pada ${n} susunan acak dengan tingkat, batas, dan jeda acak`);
+}
+
 /* yang terkunci dan yang sudah ada */
 const kunci = [...pos].slice(0, 12).map(([k, p]) => [k, { ...p, k: true }]), lepas = [...pos].slice(12, 40), awal = new Map([...kunci, ...lepas]);
 h = jalan(S.kuliah(K, awal, CEPAT)); ok(h.letak.length === K.blok.size - 40 && !h.letak.some(([k]) => awal.has(k)) && !A.periksa(K, jadi(awal, h)).keras.length, "isi yang belum: 40 kotak yang sudah ada tidak tersentuh");
@@ -44,6 +65,12 @@ h = jalan(S.kuliah(K, tabrak, { ...CEPAT, ulang: true })); c = A.periksa(K, jadi
 /* tingkat aturan dari "Aturan jadwal" diikuti */
 K = buat({ aturan: { kosong: [{ hari: 1, mulai: "07:00", selesai: "18:05", ket: "uji" }, { hari: 2, mulai: "13:00", selesai: "18:05", ket: "uji" }], bracket: [], tingkat: { jamkosong: 3 } } }); h = jalan(S.kuliah(K, new Map(), CEPAT)); pos = new Map(h.letak);
 ok(![...pos.values()].some((p) => p.h === 1 || (p.h === 2 && p.s > 6)) && !A.periksa(K, pos).keras.length, `jam kosong dijadikan wajib: Senin dan Selasa siang benar-benar kosong (${h.sisa.length} tidak mendapat tempat)`);
+
+/* ruang briefing dan daftar kuliah di SGLC */
+K = buat({ aturan: { briefing: ["1.1"], sglc: { semester: [], mk: ["Kalkulus", "Wajib 3.3"] } }, ubah: (D) => { D.ruang.push(R("III.1", 117)); } }); h = jalan(S.kuliah(K, new Map(), CEPAT)); pos = new Map(h.letak); c = A.periksa(K, pos);
+ok(!h.sisa.length && !c.keras.length && !c.lunak.length, `1.1 disisihkan dan hanya dua MK di SGLC: semua tetap mendapat tempat (${c.lunak.length} perhatian, ${c.imbauan.length} imbauan)`);
+ok([...pos].every(([k, p]) => { const b = K.blok.get(k); return b.jenis !== "teori" || (p.r !== "D:1.1" && (p.r === "L:s0") === ["Kalkulus", "Wajib 3.3"].includes(b.m.nama)); }), "tidak ada kuliah di 1.1; yang di SGLC persis yang terdaftar");
+ok(B("Praktikum Survei Terestris I").every((p) => p.r === "L:lap" && p.a === "1.1") && B("Praktikum Fotogrametri").every((p) => p.a === null), "praktikum lapangan mendapat briefing di 1.1; praktikum laboratorium tidak");
 
 /* tidak mungkin: satu dosen mengajar semuanya */
 K = buat({ ubah: (D) => D.kelas.forEach((k) => { k.dosen = ["d0"]; }) }); h = jalan(S.kuliah(K, new Map(), CEPAT)); pos = new Map(h.letak); c = A.periksa(K, pos);

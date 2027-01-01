@@ -87,7 +87,7 @@
       const terpakai = new Set([...sim.pos.values()].flatMap((p) => [p.r, p.a && `D:${p.a}`]).filter(Boolean));
       const grup = [["kuliah", "Ruang kuliah"], ["lab", "Laboratorium"], ["sidang", "Ruang sidang dan rapat"], ["lainnya", "Lainnya"], ["luar", "SGLC dan luar departemen"]];
       grup.forEach(([g, nama]) => [...K.ruang.values()].filter((r) => r.kelompok === g && (r.aktif || terpakai.has(r.kunci)) && ((g !== "sidang" || T.sidang) && g !== "lainnya" || terpakai.has(r.kunci)))
-        .forEach((r) => out.push({ grup: nama, kunci: r.kunci, ruang: r.kunci, nama: r.nama, ket: r.kapasitas ? `${r.kapasitas} kursi` : r.bebas ? "bersama" : "kapasitas?", utama: r.prioritas ? A.teksProgram(r.prioritas, "") : "", r, cocok: (b, p) => p.r === r.kunci })));
+        .forEach((r) => out.push({ grup: nama, kunci: r.kunci, ruang: r.kunci, nama: r.nama, ket: r.kapasitas ? `${r.kapasitas} kursi` : r.bebas ? "bersama" : "kapasitas?", utama: r.briefing ? "briefing praktikum" : r.prioritas ? A.teksProgram(r.prioritas, "") : "", r, cocok: (b, p) => p.r === r.kunci })));
       if ([...sim.pos].some(([k, p]) => !p.r && K.blok.has(k))) out.push({ grup: "Belum ada ruang", kunci: "-", ruang: null, nama: "Tanpa ruang", ket: "", cocok: (b, p) => !p.r });
     } else if (T.tampilan === "angkatan") {
       const g = new Map();
@@ -132,7 +132,7 @@
     }
     sel += '<i class="jeda"></i>';
     return `<div class="mx-baris" data-hari="${h}" data-baris="${esc(br.kunci)}" style="--lajur:${n}"><div class="mx-nama${br.warna ? ` ${br.warna}` : ""}${br.nama.length > 11 ? " panjang" : ""}" title="${esc(br.nama)}${br.ket ? `, ${esc(br.ket)}` : ""}${br.utama ? `. Diprioritaskan untuk ${esc(br.utama)}` : ""}"><b>${esc(br.nama)}</b><small>${esc(br.ket)}</small>${br.utama ? `<small class="utama">untuk ${esc(br.utama)}</small>` : ""}</div>${sel}${xs.map((x) => (x.arah
-      ? `<div class="blok arah ${J.kelasWarna(x.b.m)}${T.pilih === x.b.key ? " pilih" : ""}${tersorot(x.b) ? "" : " redup"}" data-k="${x.b.key}" data-arah role="button" tabindex="0" style="grid-column:${kol(x.s)};grid-row:${x.lajur}"><b>Pengarahan</b><span>${esc(x.b.judul)}</span></div>`
+      ? `<div class="blok arah ${J.kelasWarna(x.b.m)}${T.pilih === x.b.key ? " pilih" : ""}${tersorot(x.b) ? "" : " redup"}" data-k="${x.b.key}" data-arah role="button" tabindex="0" style="grid-column:${kol(x.s)};grid-row:${x.lajur}"><b>Briefing</b><span>${esc(x.b.judul)}</span></div>`
       : htmlBlok(x.b, x.p, `style="grid-column:${kol(x.s)} / ${kol(x.e) + 1};grid-row:${x.lajur}"`))).join("")}</div>`;
   }
   /** Keterangan jam di bawah kepala papan: jam yang dianjurkan kosong, waktu salat Jumat, dan jam MK bersama FT semester ini. */
@@ -227,12 +227,12 @@
     if (ubah && p) {
       const mati = p.k ? "disabled" : "", hs = (J.D.semester.sabtu || p.h === 6 ? [1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5]).map((h) => ({ v: String(h), t: A.HARI[h], ok: coba({ ...p, h }) }));
       const js = []; for (let s = 1; s <= 13 - b.lama; s++) if (!(s <= 6 && s + b.lama - 1 > 6)) js.push({ v: String(s), t: A.jamBlok(K, b, { ...p, s }), ok: coba({ ...p, s }) });
-      const rs = [...K.ruang.values()].filter((r) => (r.aktif && r.kelompok !== "lainnya") || r.kunci === p.r).map((r) => ({ v: r.kunci, t: `${r.nama}${r.kapasitas ? ` (${r.kapasitas})` : ""}${r.prioritas ? `, prioritas ${A.teksProgram(r.prioritas)}` : ""}`, ok: coba({ ...p, r: r.kunci }) }));
-      const as = [...K.ruang.values()].filter((r) => !r.luar && r.aktif && !r.bebas).map((r) => ({ v: r.kode, t: `${r.nama} (${r.kapasitas || "?"})`, ok: coba({ ...p, a: r.kode }) }));
+      const rs = [...K.ruang.values()].filter((r) => (r.aktif && r.kelompok !== "lainnya") || r.kunci === p.r).map((r) => ({ v: r.kunci, t: `${r.nama}${r.kapasitas ? ` (${r.kapasitas})` : ""}${r.briefing ? ", briefing praktikum" : r.prioritas ? `, prioritas ${A.teksProgram(r.prioritas)}` : ""}`, ok: coba({ ...p, r: r.kunci }) }));
+      const as = [...K.ruang.values()].filter((r) => !r.luar && r.aktif && !r.bebas).sort((x, y) => y.briefing - x.briefing).map((r) => ({ v: r.kode, t: `${r.nama} (${r.kapasitas || "?"})`, ok: coba({ ...p, a: r.kode }) }));
       const pecah = J.opsiPola(b.jenis, b.jenis === "teori" ? b.m.sks_teori : b.m.sks_praktikum, k.pola).filter((x) => x.join() !== k.pola.join());
       atur = `<label>Hari<select data-atur="h" ${mati}>${opsiGrup(hs, String(p.h))}</select></label><label>Jam<select data-atur="s" ${mati}>${opsiGrup(js, String(p.s))}</select></label>
         <label>Ruang<select data-atur="r" ${mati}><option value="">Belum ada</option>${opsiGrup(rs, p.r || "")}</select></label>
-        ${b.jenis === "praktikum" ? `<label title="Ruang untuk pengarahan di jam pertama, sebelum ke laboratorium atau lapangan">Pengarahan<select data-atur="a" ${mati}><option value="">Tidak pakai</option>${opsiGrup(as, p.a || "")}</select></label>` : ""}
+        ${b.jenis === "praktikum" ? `<label title="Ruang briefing di jam pertama, sebelum ke laboratorium atau lapangan">Briefing<select data-atur="a" ${mati}><option value="">Tidak pakai</option>${opsiGrup(as, p.a || "")}</select></label>` : ""}
         ${pecah.length && !p.k ? `<label>Pertemuan<select data-pola><option value="">${k.pola.join(" + ")} slot</option>${pecah.map((x) => `<option value="${x.join()}">Ubah ke ${x.join(" + ")}</option>`).join("")}</select></label>` : ""}`;
     }
     el.bar.innerHTML = `<div class="bar-isi"><div class="bar-nama"><i class="contoh ${J.kelasWarna(b.m)}"></i><div><strong>${esc(b.judul)}${esc(namaKet(b))}</strong><small>${b.jenis === "praktikum" ? "Praktikum, " : ""}${b.lama} slot, kuota ${b.kuota}, ${esc(b.dosen.length ? b.dosen.map((d) => { const x = K.dosen.get(d); return `${x.kode} (${x.nama})`; }).join(", ") : k.luar || "belum ada dosen")}${!ubah && p ? `. ${A.HARI[p.h]} ${A.jamBlok(K, b, p)}, ${esc(A.namaRuang(K, p.r))}` : ""}${b.m.bracket ? `. Jadwal pasti FT: ${esc(A.teksBracket(b.m.bracket))}` : ""}</small></div></div>
@@ -256,17 +256,25 @@
   /** Ruang pertama yang cocok dan kosong untuk blok di hari & jam itu (dipakai pada tampilan angkatan/dosen). */
   function usulRuang(b, h, s) {
     // ruang prioritas program ini dulu, ruang umum berikutnya, ruang prioritas program lain paling akhir; lalu yang kapasitasnya paling pas
-    const giliran = (r) => (r.prioritas ? (r.prioritas.includes(b.m.program) ? 0 : 2) : 1);
+    const giliran = (r) => (r.briefing ? 3 : r.prioritas ? (r.prioritas.includes(b.m.program) ? 0 : 2) : 1);
     const semua = [...K.ruang.values()].filter((r) => r.aktif), cukup = (r) => r.kapasitas == null || r.kapasitas >= b.kuota, urut = (a, c) => giliran(a) - giliran(c) || (a.kapasitas || 1e6) - (c.kapasitas || 1e6);
-    const calon = b.jenis === "praktikum" ? [...semua.filter((r) => r.kelompok === "lab" && cukup(r)).sort(urut), ...semua.filter((r) => r.luar && r.bebas && /lapangan/i.test(r.nama))]
-      : b.m.program === "S1" && b.m.ke && b.m.ke <= 2 ? semua.filter((r) => r.luar && cukup(r) && !/lapangan/i.test(r.nama)).sort((a, c) => a.bebas - c.bebas || urut(a, c))
+    const diLuar = semua.filter((r) => r.gedung === "Luar ruang");
+    const calon = A.keLapangan(b) && diLuar.length ? diLuar : b.jenis === "praktikum" ? [...semua.filter((r) => r.kelompok === "lab" && cukup(r)).sort(urut), ...semua.filter((r) => r.luar && r.bebas && /lapangan/i.test(r.nama))]
+      : b.m.sglc ? semua.filter((r) => r.luar && cukup(r) && r.gedung !== "Luar ruang").sort((a, c) => a.bebas - c.bebas || urut(a, c))
       : semua.filter((r) => r.kelompok === "kuliah" && cukup(r)).sort(urut);
     const ok = calon.find((r) => !A.cekTaruh(K, sim.pos, b.key, { h, s, r: r.kunci, a: null }, { izin: sim.izinSet }).keras.some((m) => m.jenis === "ruang" || m.jenis === "jatah"));
     return ok ? ok.kunci : null;
   }
+  /** Ruang briefing yang kosong di jam pertama praktikum lapangan, atau null. */
+  function usulBriefing(b, h, s) {
+    const penuh = new Set(); sim.pos.forEach((q, k) => { const c = K.blok.get(k); if (k === b.key || !c || q.h !== h) return; if (q.r && s >= q.s && s < q.s + c.lama) penuh.add(q.r); if (q.a && q.s === s) penuh.add(`D:${q.a}`); });
+    const r = [...K.ruang.values()].find((x) => x.briefing && x.aktif && !penuh.has(x.kunci)); return r ? r.kode : null;
+  }
   function calonPosisi(b, br, h, s) {
-    const lama = sim.pos.get(b.key) || { a: null, k: false };
-    return { h, s, r: T.tampilan === "ruang" ? br.ruang : lama.h ? lama.r : usulRuang(b, h, s), a: lama.a || null, k: false };
+    const lama = sim.pos.get(b.key) || { a: null, k: false }, r = T.tampilan === "ruang" ? br.ruang : lama.h ? lama.r : usulRuang(b, h, s);
+    // praktikum yang baru ditaruh di lapangan langsung mendapat ruang briefing; yang sudah punya ikut mencari yang kosong di jam barunya
+    const cari = b.jenis === "praktikum" && r && K.ruang.get(r).gedung === "Luar ruang" && (!lama.h || (lama.a && K.ruang.get(`D:${lama.a}`).briefing));
+    return { h, s, r, a: cari ? usulBriefing(b, h, s) : lama.a || null, k: false };
   }
 
   /* warnai sel menurut J.nilai (4 boleh … 1 bentrok, 0 tidak mungkin). Satu sel dinilai dari letak terbaik yang menutupinya. */
@@ -335,7 +343,7 @@
   }
   const tipBlok = (k) => {
     const b = K.blok.get(k), p = sim.pos.get(k), kl = K.kelas.get(b.kelas), ms = p ? J.masalahKotak(sim.hasil, k) : [];
-    return `<div class="tt-judul">${esc(b.judul)}${esc(namaKet(b))}</div>${p ? `<div><b>Waktu</b>${A.HARI[p.h]}, ${A.jamBlok(K, b, p)}</div><div><b>Ruang</b>${esc(A.namaRuang(K, p.r))}${p.a ? `, pengarahan di ${esc(p.a)}` : ""}</div>` : ""}<div><b>Kuota</b>${b.kuota}</div><div><b>Dosen</b>${esc(b.dosen.map((d) => K.dosen.get(d).nama).join("; ") || kl.luar || "belum ada")}${b.dosen.length && kl.luar ? `; ${esc(kl.luar)}` : ""}</div>${b.m.bracket ? `<div><b>Jadwal FT</b>${esc(A.teksBracket(b.m.bracket))}</div>` : ""}${ms.slice(0, 3).map((m) => `<div class="tip-${J.kelasMasalah(m)}">${esc(m.teks)}</div>`).join("")}`;
+    return `<div class="tt-judul">${esc(b.judul)}${esc(namaKet(b))}</div>${p ? `<div><b>Waktu</b>${A.HARI[p.h]}, ${A.jamBlok(K, b, p)}</div><div><b>Ruang</b>${esc(A.namaRuang(K, p.r))}${p.a ? `, briefing di ${esc(p.a)}` : ""}</div>` : ""}<div><b>Kuota</b>${b.kuota}</div><div><b>Dosen</b>${esc(b.dosen.map((d) => K.dosen.get(d).nama).join("; ") || kl.luar || "belum ada")}${b.dosen.length && kl.luar ? `; ${esc(kl.luar)}` : ""}</div>${b.m.bracket ? `<div><b>Jadwal FT</b>${esc(A.teksBracket(b.m.bracket))}</div>` : ""}${ms.slice(0, 3).map((m) => `<div class="tip-${J.kelasMasalah(m)}">${esc(m.teks)}</div>`).join("")}`;
   };
 
   J.halaman.plot = (root) => {
@@ -408,7 +416,7 @@
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); T.pilih = x.dataset.k; gambarSemua(); const s = $("select", el.bar); if (s) s.focus(); }
     });
     wadah.addEventListener("change", (e) => { if (e.target.id === "laciKohor") { T.kohor = e.target.value; gambarLaci(); } });
-    el.laci.addEventListener("click", (e) => { if (e.target.closest("[data-aksi=susun]")) J.halaman.susun({ sim, letak: sim.pos, semua: [...K.blok.keys()], nama: (k) => K.blok.get(k).judul, pasang: terapkan }); });
+    J.hidupkanLaci(el.laci, () => ({ sim, letak: sim.pos, semua: [...K.blok.keys()], nama: (k) => K.blok.get(k).judul, pasang: terapkan }));
     wadah.addEventListener("pointerover", (e) => { const x = e.target.closest("[data-k]"); if (x && x.dataset.k !== T.pilih && e.pointerType === "mouse" && !document.body.classList.contains("jd-geser")) J.tipTampil(tipBlok(x.dataset.k), e.clientX, e.clientY); });
     wadah.addEventListener("pointerout", (e) => { if (e.target.closest("[data-k]")) J.tipTutup(); });
     $(".papan-alat", root).addEventListener("click", (e) => {

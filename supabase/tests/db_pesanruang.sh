@@ -9,7 +9,7 @@ T=$(mktemp -d)
 mkdir -p "$T/_impor_lokal" "$T/tools"
 cp supabase/tools/bangun_impor_pesanruang.py "$T/tools/"
 python3 "$T/tools/bangun_impor_pesanruang.py" supabase/tests/data_pesanruang/pesanan_ruang_contoh.csv >/dev/null || exit 1
-for f in supabase/migrations/20261123000200_pesanruang.sql supabase/migrations/20261123000300_pesanruang_admin.sql supabase/migrations/20261126000300_pesanruang_peserta.sql supabase/migrations/20261206000200_pesanruang_multi_ruang.sql supabase/migrations/20270101000100_pesanruang_jadwal.sql supabase/migrations/20270101000200_pesanruang_jadwal_aturan.sql "$T/_impor_lokal/16_impor_pesanruang.sql"; do
+for f in supabase/migrations/20261123000200_pesanruang.sql supabase/migrations/20261123000300_pesanruang_admin.sql supabase/migrations/20261126000300_pesanruang_peserta.sql supabase/migrations/20261206000200_pesanruang_multi_ruang.sql supabase/migrations/20270101000100_pesanruang_jadwal.sql supabase/migrations/20270101000200_pesanruang_jadwal_aturan.sql supabase/migrations/20270101000300_pesanruang_jadwal_istirahat.sql supabase/migrations/20270101000400_pesanruang_jadwal_ruang.sql "$T/_impor_lokal/16_impor_pesanruang.sql"; do
   $P -f "$f" >/tmp/db_pr.log 2>&1 || { echo "GAGAL $f"; tail -20 /tmp/db_pr.log; exit 1; }
 done
 rm -rf "$T"

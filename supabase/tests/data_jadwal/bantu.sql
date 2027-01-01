@@ -1,4 +1,6 @@
 -- Fungsi bantu sementara untuk 34_uji_jadwal.sql dan 35_uji_jadwal_aturan.sql (dipanggil lewat \ir, hidup selama satu sesi psql).
+create or replace function pg_temp.tanpa_istirahat() returns void language sql as   -- aturan istirahat (20270101000300) dan ruang (…0400) diuji di 36 dan 37; di berkas lain dimatikan
+$$ update pesanruang.jd_semester set aturan = jsonb_set(aturan, '{tingkat}', aturan -> 'tingkat' || '{"maksmhs":0,"jedamhs":0,"maksdosen":0,"jedadosen":0,"sglc":1}') || '{"sglc":{"semester":[1,2],"mk":[]},"briefing":[]}' $$;
 create or replace function pg_temp.sebagai(e text) returns void language sql as
 $$ select set_config('request.jwt.claims', case when e is null then '' else json_build_object('email', e, 'role', 'authenticated')::text end, false) $$;
 create or replace function pg_temp.harus_gagal(q text, pesan text, kode text default null) returns void language plpgsql as $$

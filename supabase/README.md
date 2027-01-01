@@ -677,7 +677,7 @@ sebaiknya juga setelah `20261230000300_beban_mengajar.sql`; aman dijalankan ulan
 - **Terbit** (`jd_terbitkan`) menyamakan Pesan Ruang dengan simulasi final mulai hari ini: hanya ruang departemen, minggu UTS & libur dilewati, pesanan orang lain tidak pernah ditimpa (dilaporkan), agenda terbitan yang diubah/dihapus manual dihormati,
   tanpa email. Agenda terbitan tidak punya pemilik perorangan; semua pengelola jadwal boleh mengubahnya. Dosen pengampu ditandai sebagai peserta (muncul di Pengingat portal; bisa dimatikan sebelum terbit).
 - Objek lama yang ikut berubah: `pesanruang.saya()` (+`jadwal`), `private.pr_milik`, `pesanruang.agenda`, `pesanruang.rincian` (+`jumlah_peserta`), `siporto.hapus_mk` (MK yang masih dipakai dinonaktifkan). Bila `20261123000200`, `20261126000300`,
-  `20261206000200`, `20261123000600`, atau `20261230000300` dijalankan ulang, jalankan lagi migrasi ini, lalu `20270101000200`.
+  `20261206000200`, `20261123000600`, atau `20261230000300` dijalankan ulang, jalankan lagi migrasi ini, lalu `20270101000200`, `20270101000300`, dan `20270101000400`.
 
 **Aturan & urutan prioritas** — `migrations/20270101000200_pesanruang_jadwal_aturan.sql` (setelah `20270101000100`; aman dijalankan ulang; dari empat chat Sekprodi S1, 1 Jan 2027):
 - Semua aturan kini punya **tingkat** per semester: 3 wajib (menghalangi final), 2 diutamakan (kuning), 1 imbauan (biru), 0 tidak diperiksa. Dosen, mahasiswa (wajib lawan wajib seangkatan), ruang, dan jam tertutup selalu wajib.
@@ -693,7 +693,19 @@ UI: `pesanruang/jadwal.html`, `css/jadwal.css`, `js/jadwal-aturan.js` (aturan), 
 dan perbaikan "Jumlah Partisipan" yang kosong lalu terhapus saat agenda diubah.
 
 - **Susun otomatis** (tanpa SQL): `pesanruang/js/jadwal-susun.js` (dialog) dan `jadwal-susun-mesin.js` (Web Worker). Mesin tidak punya aturan sendiri; semua penilaian lewat `jadwal-aturan.js`,
-  jadi aturan baru cukup ditambah di sana dan di SQL. Kotak terkunci tidak dipindah; yang melanggar aturan wajib dibiarkan di daftar. Uji: `node tests/uji_jadwal_susun.js` (16, tanpa database).
+  jadi aturan baru cukup ditambah di sana dan di SQL. Kotak terkunci tidak dipindah; yang melanggar aturan wajib dibiarkan di daftar. Uji: `node tests/uji_jadwal_susun.js` (21, tanpa database).
 
-Uji (data rekaan `tests/data_jadwal/benih.sql`): `tests/db_jadwal.sh` (bangun DB + `tests/34_uji_jadwal.sql` 156 dan `tests/35_uji_jadwal_aturan.sql` 61 pemeriksaan), lalu `node tests/uji_jadwal_aturan.js t 2026-2` (61; termasuk 240 jadwal
-dengan aturan acak halaman = database), `tests/uji_ui_jadwal.sh` (184). Regresi dengan migrasi ini: `14` 89, `19` 27, `20` 43, `uji_ui_pesanruang` 77 + multi 17, `16_uji_siporto` 155, `32_uji_beban_mengajar` 149.
+**Istirahat & ambil jadwal semester lain** — `migrations/20270101000300_pesanruang_jadwal_istirahat.sql` (setelah `20270101000200`; aman dijalankan ulang; 1 Jan 2027 malam):
+- Empat aturan baru: `maksmhs` dan `jedamhs` (diutamakan), `maksdosen` dan `jedadosen` (imbauan). Angkanya di `jd_semester.aturan -> istirahat` `{maks: 3, maks_dosen: 3, jeda: 40}`, diatur di Aturan jadwal → Batas harian dan jeda.
+  Yang dihitung kelas, bukan pertemuan; dua pertemuan kelas yang sama boleh bersambung. Istirahat siang 40 menit dihitung jeda. Kunci masalah: `maksmhs|<program>|<semester>|<hari>`, `maksdosen|<orang>|<hari>`, `jeda…|<blok>|<blok>`.
+- `js/jadwal-salin.js`: mengambil hari, jam, dan ruang dari semester lain (kuliah, UTS, UAS). MK dipasangkan menurut MK yang sama, `siporto.mk_ekuivalen` (RPC `jd_setara`), lalu nama. Semester asal dibaca lewat `jd_data`, MK yang belum ada ditambahkan lewat `jd_impor`.
+- `js/jadwal-susun-mesin.js` memakai tabel biaya yang diisi dari `jadwal-aturan.js` di awal, lalu simulated annealing (suhu 1,2 ke 0,1). Kecocokan tabel dengan aturannya diuji di `uji_jadwal_susun.js`.
+- `pesanruang/jadwal.html`: naikkan `?v=` setiap `css/jadwal.css` atau `js/jadwal*.js` berubah, supaya pengguna tidak memakai berkas lama dari cache.
+
+**Ruang briefing & kuliah di SGLC** — `migrations/20270101000400_pesanruang_jadwal_ruang.sql` (setelah `20270101000300`; aman dijalankan ulang; 1 Jan 2027 malam):
+- `jd_semester.aturan -> briefing` (bawaan `["1.1"]`): ruang briefing praktikum, aturan `ruangbriefing` (diutamakan) menandai kuliah teori di sana. Praktikum lapangan (nama memuat terestris, gnss, hidrografi, topografi, lapangan: `keLapangan` di `jadwal-aturan.js`)
+  otomatis mendapat ruang briefing yang kosong di jam pertamanya, saat ditaruh sendiri maupun lewat Susun otomatis.
+- `jd_semester.aturan -> sglc` `{semester: [1], mk: [nama, …]}`: kuliah teori S1 di SGLC (`private.jd_di_sglc`, di halaman `diSglc`); yang lain di departemen. Aturan `sglc` berlaku dua arah dan kini diutamakan. Diatur di Aturan jadwal → Kuliah di SGLC.
+
+Uji (data rekaan `tests/data_jadwal/benih.sql`): `tests/db_jadwal.sh` (bangun DB + `tests/34_uji_jadwal.sql` 156, `tests/35_uji_jadwal_aturan.sql` 61, `tests/36_uji_jadwal_istirahat.sql` 25, dan `tests/37_uji_jadwal_ruang.sql` 17 pemeriksaan), lalu `node tests/uji_jadwal_aturan.js t 2026-2` (61; termasuk 240 jadwal
+dengan aturan acak halaman = database), `node tests/uji_jadwal_salin.js` (12), `tests/uji_ui_jadwal.sh` (215). Regresi dengan migrasi ini: `14` 89, `19` 27, `20` 43, `uji_ui_pesanruang` 77 + multi 17, `16_uji_siporto` 155, `32_uji_beban_mengajar` 149.

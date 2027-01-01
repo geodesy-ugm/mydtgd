@@ -153,7 +153,7 @@
     sim = J.sim(jenis); K = J.K; unit = J.unit;
     const nama = J.JENIS[jenis];
     if (!unit.size) { root.innerHTML = `<div class="jd-pesan"><h2>Belum ada mata kuliah untuk diujikan</h2><p>Mata kuliah ujian diambil dari daftar di Simulasi Jadwal Mata Kuliah. Impor dulu dari SIPORTO di sana.</p><button type="button" class="btn-mini primer besar" id="keMk">Buka daftar mata kuliah</button></div>`; $("#keMk").addEventListener("click", () => J.ke({ tab: "kuliah", langkah: "mk" })); return; }
-    if (!sim) { root.innerHTML = `<div class="jd-pesan"><h2>Belum ada simulasi ${nama}</h2><p>${esc(J.tgl(jenis === "uts" ? J.D.semester.uts_mulai : J.D.semester.uas_mulai))} sampai ${esc(J.tgl(jenis === "uts" ? J.D.semester.uts_selesai : J.D.semester.uas_selesai))}, ${unit.size} mata kuliah. Tanggalnya diatur di Kalender semester.</p>${J.ubah ? `<button type="button" class="btn-mini primer besar" data-sim="baru">Buat simulasi ${nama}</button>` : ""}</div>`; return; }
+    if (!sim) { root.innerHTML = `<div class="jd-pesan"><h2>Belum ada simulasi ${nama}</h2><p>${esc(J.tgl(jenis === "uts" ? J.D.semester.uts_mulai : J.D.semester.uas_mulai))} sampai ${esc(J.tgl(jenis === "uts" ? J.D.semester.uts_selesai : J.D.semester.uas_selesai))}, ${unit.size} mata kuliah. Tanggalnya diatur di Kalender semester.</p>${J.ubah ? `<button type="button" class="btn-mini primer besar" data-sim="baru">Buat simulasi ${nama}</button>${J.semesterLain().length ? ' <button type="button" class="btn-mini besar" id="btnAmbil">Ambil dari semester lain</button>' : ""}` : ""}</div>`; if ($("#btnAmbil")) $("#btnAmbil").addEventListener("click", () => J.halaman.ambil(jenis)); return; }
     aturan = J.aturanUjian(sim);
     if (T.simId !== sim.id || T.data !== J.D) { T.urung = []; T.ulang = []; T.pilih = T.simId === sim.id && unit.has(T.pilih) ? T.pilih : null; T.simId = sim.id; T.data = J.D; }
     root.innerHTML = `${J.htmlSimulasi(jenis)}
@@ -191,7 +191,7 @@
     });
     wadah.addEventListener("keydown", (e) => { const x = e.target.closest("[data-k]"); if (x && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); T.pilih = x.dataset.k; gambarSemua(); const s = $("select", el.bar); if (s) s.focus(); } });
     wadah.addEventListener("change", (e) => { if (e.target.id === "laciKohor") { T.kohor = e.target.value; gambarLaci(); } });
-    el.laci.addEventListener("click", (e) => { if (e.target.closest("[data-aksi=susun]")) J.halaman.susun({ sim, letak: sim.uji, semua: [...unit.keys()], nama: (k) => unit.get(k).judul, pasang: terapkan }); });
+    J.hidupkanLaci(el.laci, () => ({ sim, letak: sim.uji, semua: [...unit.keys()], nama: (k) => unit.get(k).judul, pasang: terapkan }));
     $(".jd-sim", root).addEventListener("click", (e) => {
       if (e.target.closest("#btnUrung")) balikkan(T.urung, T.ulang, 0); else if (e.target.closest("#btnUlang")) balikkan(T.ulang, T.urung, 1);
       else if (e.target.closest("#btnMasalah")) { T.masalah = !T.masalah; gambarMasalah(); }

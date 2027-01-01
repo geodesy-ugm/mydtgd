@@ -225,7 +225,7 @@
     const gs = kelompokKelas(m), n = gs.length, mati = J.ubah ? "" : "disabled";
     return gs.map((g, i) => `<tr data-mk="${m.id}" class="${i ? "lanjut" : ""}${saring.pilih.has(m.id) ? " terpilih" : ""}">
       ${i ? "" : `${J.ubah ? `<td rowspan="${n}" class="c"><input type="checkbox" data-pilih="${m.id}" ${saring.pilih.has(m.id) ? "checked" : ""} aria-label="Pilih ${esc(m.nama)}"></td>` : ""}
-      <td rowspan="${n}" class="nama"><strong>${esc(m.nama)}</strong><small>${esc(m.kode)}, ${m.sks_praktikum ? (m.sks_teori ? `${m.sks_teori} SKS teori + ${m.sks_praktikum} SKS praktikum` : `${m.sks_praktikum} SKS praktikum`) : `${m.sks_teori} SKS`}${m.ujian ? "" : ", tanpa ujian"}</small>${m.bracket ? `<small class="ft">Jadwal pasti FT: ${esc(A.teksBracket(m.bracket))}</small>` : ""}${m.catatan ? `<small class="cat">${esc(m.catatan)}</small>` : ""}</td>
+      <td rowspan="${n}" class="nama"><strong>${esc(m.nama)}</strong><small>${esc(m.kode)}, ${m.sks_praktikum ? (m.sks_teori ? `${m.sks_teori} SKS teori + ${m.sks_praktikum} SKS praktikum` : `${m.sks_praktikum} SKS praktikum`) : `${m.sks_teori} SKS`}${m.ujian ? "" : ", tanpa ujian"}</small>${m.bracket ? `<small class="ft">Jadwal pasti FT: ${esc(A.teksBracket(m.bracket))}</small>` : ""}${m.sglc && m.sks_teori ? '<small class="ft">Kuliah di SGLC</small>' : ""}${m.catatan ? `<small class="cat">${esc(m.catatan)}</small>` : ""}</td>
       <td rowspan="${n}"><span class="badge ${m.sifat === "W" ? "" : "dim"}">${J.SIFAT[m.sifat]}</span></td>`}
       <td class="kls"><b>${esc(g.labels.join(", "))}</b>${g.jenis === "praktikum" ? "<small>Praktikum</small>" : m.sks_praktikum ? "<small>Teori</small>" : ""}</td>
       <td><input type="number" class="kuota" min="1" max="1000" value="${g.kuota}" data-ids="${g.ids}" aria-label="Kuota ${esc(m.nama)} ${esc(g.labels.join(", "))}" ${mati}></td>
@@ -251,8 +251,9 @@
   J.halaman.mk = (root) => {
     const D = J.D;
     if (!D.mk.length) {
-      root.innerHTML = `<div class="jd-pesan"><h2>Impor mata kuliah ${esc(D.semester.label)}</h2><p>Mata kuliah diambil dari SIPORTO. Jumlah kelas, kuota, dan dosennya terisi otomatis, lalu bisa diubah satu per satu.</p>${J.ubah ? '<button type="button" class="btn-mini primer besar" id="btnImpor">Impor dari SIPORTO</button>' : ""}</div>`;
+      root.innerHTML = `<div class="jd-pesan"><h2>Impor mata kuliah ${esc(D.semester.label)}</h2><p>Mata kuliah diambil dari SIPORTO. Jumlah kelas, kuota, dan dosennya terisi otomatis, lalu bisa diubah satu per satu.</p>${J.ubah ? '<button type="button" class="btn-mini primer besar" id="btnImpor">Impor dari SIPORTO</button>' : ""}${J.ubah && J.semesterLain().length ? ' <button type="button" class="btn-mini besar" id="btnAmbil">Ambil dari semester lain</button>' : ""}</div>`;
       if (J.ubah) $("#btnImpor").addEventListener("click", bukaImpor);
+      if ($("#btnAmbil")) $("#btnAmbil").addEventListener("click", () => J.halaman.ambil("kuliah"));
       return;
     }
     const jumlah = (p) => D.mk.filter((m) => !p || m.program === p).length, tanpa = D.kelas.filter((k) => !k.dosen.length && !k.luar).length;
