@@ -72,7 +72,7 @@
   const urut = (a, b) => A.PROGRAM.indexOf(a.m.program) - A.PROGRAM.indexOf(b.m.program) || (a.m.ke || 99) - (b.m.ke || 99) || (a.judul < b.judul ? -1 : 1);
   function gambarLaci() {
     const sisa = [...unit.values()].filter((u) => !sim.uji.has(u.id)).sort(urut), kohor = [...new Map(sisa.map((u) => [u.kohor, u.m]))], xs = sisa.filter((u) => (!T.kohor || u.kohor === T.kohor) && tersorot(u)), tanpa = J.D.mk.filter((m) => !m.ujian);
-    el.laci.innerHTML = `<h3>Belum dijadwalkan <span>${sisa.length}</span></h3>
+    el.laci.innerHTML = `<h3>Belum dijadwalkan <span>${sisa.length}</span></h3>${bisaUbah() ? J.tombolSusun(sisa.length) : ""}
       ${sisa.length ? `<select id="laciKohor" aria-label="Saring angkatan"><option value="">Semua angkatan</option>${kohor.map(([k, m]) => `<option value="${esc(k)}"${k === T.kohor ? " selected" : ""}>${esc(A.namaAngkatan(m))} (${sisa.filter((u) => u.kohor === k).length})</option>`).join("")}</select>` : ""}
       <div class="laci-isi">${xs.map((u) => htmlKotak(u, null, "di-laci")).join("") || `<p class="muted">${sisa.length ? "Tidak ada yang cocok dengan saringan." : "Semua ujian sudah ada di papan."}</p>`}</div>
       ${tanpa.length ? `<details class="kecil"><summary>${tanpa.length} MK tanpa ujian</summary><p class="muted">${esc(tanpa.map((m) => m.nama).join(", "))}. Ubah lewat Atur mata kuliah.</p></details>` : ""}
@@ -191,6 +191,7 @@
     });
     wadah.addEventListener("keydown", (e) => { const x = e.target.closest("[data-k]"); if (x && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); T.pilih = x.dataset.k; gambarSemua(); const s = $("select", el.bar); if (s) s.focus(); } });
     wadah.addEventListener("change", (e) => { if (e.target.id === "laciKohor") { T.kohor = e.target.value; gambarLaci(); } });
+    el.laci.addEventListener("click", (e) => { if (e.target.closest("[data-aksi=susun]")) J.halaman.susun({ sim, letak: sim.uji, semua: [...unit.keys()], nama: (k) => unit.get(k).judul, pasang: terapkan }); });
     $(".jd-sim", root).addEventListener("click", (e) => {
       if (e.target.closest("#btnUrung")) balikkan(T.urung, T.ulang, 0); else if (e.target.closest("#btnUlang")) balikkan(T.ulang, T.urung, 1);
       else if (e.target.closest("#btnMasalah")) { T.masalah = !T.masalah; gambarMasalah(); }

@@ -163,6 +163,22 @@ def uji_papan(p):
     p.click("[data-langkah=plot]"); p.wait_for_selector("#papan .mx-baris"); n = db("select sum(cardinality(pola)) from pesanruang.jd_kelas")[0][0]
     cek(f"0 dari {n} pertemuan" in p.locator("[data-langkah=plot]").inner_text() and p.locator("#laci .blok").count() == n, f"papan kosong, {n} pertemuan di laci")
     cek(p.locator("#panelKet").is_visible() and p.locator("#panelKet .jd-legenda li").count() >= 5, "keterangan papan terbuka pada kunjungan pertama")
+    # susun otomatis: papan kosong -> dihitung di Web Worker -> disetujui -> tersimpan -> diurungkan
+    isi = lambda: db("select count(*) from pesanruang.jd_posisi")[0][0]
+    p.click("#laci [data-aksi=susun]"); p.wait_for_selector("#susunMulai"); cek("Aturan jadwal" in p.locator("#susunIsi").inner_text() and p.locator("[name=cara]").count() == 0, "susun otomatis: papan kosong, tidak perlu memilih cara"); shot(p, "07a_susun_awal")
+    p.click("#susunMulai"); p.wait_for_selector("#susunTeks"); shot(p, "07b_susun_jalan"); p.wait_for_selector("#susunPasang", timeout=60000); shot(p, "07c_susun_hasil")
+    cek(f"{n} dari {n} pertemuan mendapat tempat" in p.locator("#susunIsi").inner_text() and isi() == 0, f"semua mendapat tempat, papan belum berubah sebelum disetujui: {p.locator('#susunIsi p').first.inner_text()!r}")
+    p.click("#susunPasang"); p.wait_for_selector("#modalUtama", state="hidden"); tersimpan(p); shot(p, "07d_susun_papan")
+    keras = lambda: db("select count(*) from pesanruang.jd_simulasi s cross join lateral private.jd_periksa(s.id) m where s.jenis = 'kuliah' and m.keras")[0][0]
+    cek(isi() == n and keras() == 0 and bentrok(p)[0] == "0" and p.locator("#laci .blok").count() == 0, f"{n} pertemuan tersimpan, database menemukan 0 bentrok")
+    lama = db("select kelas_id::text, ke, hari, slot, coalesce(ruang, ruang_luar::text) from pesanruang.jd_posisi order by 1, 2")
+    p.click("#laci [data-aksi=susun]"); p.wait_for_selector("[name=cara]"); cek(p.locator("[name=cara][value=isi]").is_disabled() and p.locator("[name=cara][value=ulang]").is_checked(), "papan penuh: hanya bisa susun ulang"); p.click("#modalIsi [data-tutup]"); cek(isi() == n, "batal: papan tetap")
+    p.locator("#papan .blok:not([data-arah])").first.click(); k1 = p.evaluate("document.querySelector('#papan .blok.pilih').dataset.k").split(":"); p.click("#barPilih [data-aksi=kunci]"); p.click("#barPilih [data-aksi=tutup]"); tersimpan(p); satu = lambda: db("select hari, slot, coalesce(ruang, ruang_luar::text), kunci from pesanruang.jd_posisi where kelas_id = %s and ke = %s", k1[0], int(k1[1]))[0]; sb = satu()
+    p.click("#laci [data-aksi=susun]"); p.wait_for_selector("[name=cara]"); cek("1 kotak yang terkunci tetap" in p.locator("#susunIsi").inner_text() and f"({n - 1} pertemuan)" in p.locator("#susunIsi").inner_text(), "kotak terkunci disebut"); shot(p, "07e_susun_ulang")
+    p.click("#susunMulai"); p.wait_for_selector("#susunCukup:not([disabled])", timeout=30000); p.click("#susunCukup"); p.wait_for_selector("#susunPasang", timeout=30000); p.click("#susunPasang"); p.wait_for_selector("#modalUtama", state="hidden"); tersimpan(p)
+    baru = db("select kelas_id::text, ke, hari, slot, coalesce(ruang, ruang_luar::text) from pesanruang.jd_posisi order by 1, 2"); cek(satu() == sb and sb[3] is True and baru != lama and len(baru) == n and keras() == 0, "susun ulang dihentikan lebih awal: susunan baru tanpa bentrok, kotak terkunci tidak pindah")
+    for _ in range(3): p.click("#btnUrung"); p.wait_for_timeout(60)
+    tersimpan(p); cek(isi() == 0 and p.locator("#laci .blok").count() == n, "urungkan tiga kali: papan kosong lagi")
     p.click("#btnKet"); ukuran = p.viewport_size; p.set_viewport_size({"width": 1366, "height": 768}); p.wait_for_timeout(150); p.evaluate("scrollTo(0, 99999)"); p.wait_for_timeout(150)
     r = p.evaluate("[document.querySelector('.papan-alat').getBoundingClientRect().bottom, document.querySelector('.mx-kepala').getBoundingClientRect().top]")
     cek(not p.locator("#panelKet").is_visible() and p.evaluate("localStorage.getItem('jadwal.ket')") == "false" and r[1] >= r[0] - 1, f"laptop 1366x768 digulir sampai bawah: jam di kepala papan tetap terlihat {[round(x) for x in r]}")
@@ -262,6 +278,9 @@ def uji_ujian(p):
     p.click(".jd-pesan [data-sim=baru]"); p.wait_for_selector(".swal2-input"); swal_ok(p); p.wait_for_selector(".uj-baris")
     unit = db("select count(*) from pesanruang.jd_mk where ujian")[0][0]; cek(p.locator("#laci .blok").count() == unit and p.locator(".uj-baris").count() == 10 and p.locator(".uj-kepala > div").count() == 4, f"{unit} ujian di laci, 10 hari x 3 sesi")
     s = lambda t, i: p.locator(f".uj-sel[data-t='{t}'][data-i='{i}']")
+    p.click("#laci [data-aksi=susun]"); p.click("#susunMulai"); p.wait_for_selector("#susunPasang", timeout=60000); cek(f"{unit} dari {unit} ujian mendapat tempat" in p.locator("#susunIsi").inner_text(), "susun otomatis UTS: semua mendapat tempat"); p.click("#susunPasang"); p.wait_for_selector("#modalUtama", state="hidden"); tersimpan(p); shot(p, "09a_susun_uts")
+    cek(db("select count(*), count(*) filter (where cardinality(ruang) + cardinality(ruang_luar) > 0) from pesanruang.jd_ujian")[0] == (unit, unit) and db("select count(*) from pesanruang.jd_simulasi s cross join lateral private.jd_periksa_ujian(s.id) m where s.jenis = 'uts' and m.keras")[0][0] == 0, "ujian tersimpan lengkap dengan ruang, database menemukan 0 bentrok")
+    p.click("#btnUrung"); tersimpan(p); cek(db("select count(*) from pesanruang.jd_ujian")[0][0] == 0, "ujian diurungkan")
     seret(p, laci(p, "Sistem Informasi Geografis"), s("2027-03-29", 1)); tersimpan(p)
     r = db("select u.tanggal::text, u.sesi, u.ruang from pesanruang.jd_ujian u"); cek(len(r) == 1 and r[0][:2] == ("2027-03-29", 1) and len(r[0][2]) >= 1, f"SIG ujian Senin sesi 1, ruang dipilihkan {r}")
     seret(p, laci(p, "Geodesi Uji"), s("2027-03-29", 1), lepas=False); cek("larang" in s("2027-03-29", 1).get_attribute("class") and "diujikan bersamaan" in p.locator(".jd-hantu p").inner_text() and "boleh" in s("2027-03-29", 2).get_attribute("class"), "MK semester 4 lain: sesi yang sama merah, sesi lain hijau"); shot(p, "10_ujian_seret")

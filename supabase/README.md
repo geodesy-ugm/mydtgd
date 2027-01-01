@@ -692,5 +692,8 @@ UI: `pesanruang/jadwal.html`, `css/jadwal.css`, `js/jadwal-aturan.js` (aturan), 
 `jadwal-ujian.js` (papan UTS/UAS), `jadwal-terbit.js` (final, terbit), `jadwal-xlsx.js` (Unduh Excel; dimuat saat diklik). `pesanruang.js`: tombol Simulasi Jadwal, keterangan agenda terbitan di dialog detail,
 dan perbaikan "Jumlah Partisipan" yang kosong lalu terhapus saat agenda diubah.
 
+- **Susun otomatis** (tanpa SQL): `pesanruang/js/jadwal-susun.js` (dialog) dan `jadwal-susun-mesin.js` (Web Worker). Mesin tidak punya aturan sendiri; semua penilaian lewat `jadwal-aturan.js`,
+  jadi aturan baru cukup ditambah di sana dan di SQL. Kotak terkunci tidak dipindah; yang melanggar aturan wajib dibiarkan di daftar. Uji: `node tests/uji_jadwal_susun.js` (16, tanpa database).
+
 Uji (data rekaan `tests/data_jadwal/benih.sql`): `tests/db_jadwal.sh` (bangun DB + `tests/34_uji_jadwal.sql` 156 dan `tests/35_uji_jadwal_aturan.sql` 61 pemeriksaan), lalu `node tests/uji_jadwal_aturan.js t 2026-2` (61; termasuk 240 jadwal
-dengan aturan acak halaman = database), `tests/uji_ui_jadwal.sh` (160). Regresi dengan migrasi ini: `14` 89, `19` 27, `20` 43, `uji_ui_pesanruang` 77 + multi 17, `16_uji_siporto` 155, `32_uji_beban_mengajar` 149.
+dengan aturan acak halaman = database), `tests/uji_ui_jadwal.sh` (184). Regresi dengan migrasi ini: `14` 89, `19` 27, `20` 43, `uji_ui_pesanruang` 77 + multi 17, `16_uji_siporto` 155, `32_uji_beban_mengajar` 149.

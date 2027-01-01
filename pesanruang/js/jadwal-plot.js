@@ -168,7 +168,7 @@
   function gambarLaci() {
     const sisa = [...K.blok.values()].filter((b) => !sim.pos.has(b.key)).sort(urutBlok), kohor = [...new Map([...K.blok.values()].sort(urutBlok).map((b) => [b.kohor, b.m])).entries()];
     const xs = sisa.filter((b) => (!T.kohor || b.kohor === T.kohor) && tersorot(b));
-    el.laci.innerHTML = `<h3>Belum dijadwalkan <span>${sisa.length}</span></h3>
+    el.laci.innerHTML = `<h3>Belum dijadwalkan <span>${sisa.length}</span></h3>${bisaUbah() ? J.tombolSusun(sisa.length) : ""}
       ${sisa.length ? `<select id="laciKohor" aria-label="Saring angkatan"><option value="">Semua angkatan</option>${kohor.map(([k, m]) => { const n = sisa.filter((b) => b.kohor === k).length; return n ? `<option value="${esc(k)}"${k === T.kohor ? " selected" : ""}>${esc(A.namaAngkatan(m))} (${n})</option>` : ""; }).join("")}</select>` : ""}
       <div class="laci-isi">${xs.length ? xs.map((b) => `<div class="laci-item">${htmlBlok(b, null, "", "di-laci")}<small>${b.lama} slot</small></div>`).join("") : `<p class="muted">${sisa.length ? "Tidak ada yang cocok dengan saringan." : "Semua pertemuan sudah ada di papan."}</p>`}</div>
       ${bisaUbah() ? '<p class="laci-kaki">Seret kotak ke papan. Lepas di sini untuk mengembalikannya.</p>' : ""}`;
@@ -408,6 +408,7 @@
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); T.pilih = x.dataset.k; gambarSemua(); const s = $("select", el.bar); if (s) s.focus(); }
     });
     wadah.addEventListener("change", (e) => { if (e.target.id === "laciKohor") { T.kohor = e.target.value; gambarLaci(); } });
+    el.laci.addEventListener("click", (e) => { if (e.target.closest("[data-aksi=susun]")) J.halaman.susun({ sim, letak: sim.pos, semua: [...K.blok.keys()], nama: (k) => K.blok.get(k).judul, pasang: terapkan }); });
     wadah.addEventListener("pointerover", (e) => { const x = e.target.closest("[data-k]"); if (x && x.dataset.k !== T.pilih && e.pointerType === "mouse" && !document.body.classList.contains("jd-geser")) J.tipTampil(tipBlok(x.dataset.k), e.clientX, e.clientY); });
     wadah.addEventListener("pointerout", (e) => { if (e.target.closest("[data-k]")) J.tipTutup(); });
     $(".papan-alat", root).addEventListener("click", (e) => {

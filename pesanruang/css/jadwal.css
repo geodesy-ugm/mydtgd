@@ -169,6 +169,11 @@
 .jd-papan { display: grid; grid-template-columns: 236px minmax(0, 1fr); gap: 14px; align-items: start; }
 .jd-laci { position: sticky; top: 10px; max-height: calc(100vh - 66px); display: flex; flex-direction: column; background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 12px; gap: 8px; }
 .jd-laci h3 { margin: 0; font-size: .95rem; color: var(--navy-800); display: flex; justify-content: space-between; align-items: center; } .jd-laci h3 span { background: var(--gold-100); color: #7a5b00; border-radius: 999px; padding: 0 9px; font-size: .8rem; }
+.jd-laci > [data-aksi=susun] { width: 100%; justify-content: center; flex: none; }
+.jd-pilih { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; margin-bottom: 8px; cursor: pointer; } .jd-pilih:has(:checked) { border-color: var(--blue-500); background: #f4f8ff; } .jd-pilih.mati { opacity: .5; cursor: default; }
+.jd-pilih input { margin-top: 4px; flex: none; } .jd-pilih b { display: block; color: var(--navy-800); } .jd-pilih small { color: var(--ink-500); font-size: .84rem; }
+.jd-maju { height: 8px; border-radius: 99px; background: #e8edf4; overflow: hidden; margin: 6px 0 14px; } .jd-maju i { display: block; height: 100%; width: 4%; border-radius: 99px; background: var(--gold-500); transition: width .25s linear; } @media (prefers-reduced-motion: reduce) { .jd-maju i { transition: none; } }
+.jd-sisa { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; } .jd-sisa li { border-left: 4px solid var(--line); border-radius: 6px; padding: 5px 12px; background: #f8fafc; font-size: .9rem; } .jd-sisa .keras { border-color: #d64545; } .jd-sisa .lunak { border-color: var(--gold-500); } .jd-sisa .imbau { border-color: var(--blue-500); } .jd-sisa small { color: var(--ink-500); }
 .jd-laci.terima { box-shadow: 0 0 0 3px var(--gold-500); } .jd-laci.terima .laci-kaki { color: var(--navy-800); font-weight: 700; }
 .laci-isi { overflow-y: auto; display: flex; flex-direction: column; gap: 6px; min-height: 40px; margin: 0 -4px; padding: 2px 4px; }
 .laci-isi > * { flex: none; } .laci-isi > p { font-size: .84rem; margin: 6px 0; }
