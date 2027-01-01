@@ -661,3 +661,36 @@ Impor dari Excel: `python3 supabase/tools/bangun_impor_statistik_skripsi.py "<be
 
 Uji: `tests/db_statistik_skripsi.sh` (data rekaan + `tests/33_uji_statistik_skripsi.sql`, 75 pemeriksaan), `tests/uji_ui_statistik_skripsi.sh` (48, setelah `db_semua.sh`; setiap angka di layar dibandingkan dengan hitungan ulang dari tabel mentah,
 dengan arsip asli maupun data rekaan).
+
+## Pesan Ruang — Simulasi Jadwal kuliah & ujian (1 Jan 2027)
+
+Halaman `pesanruang/jadwal.html`, pengganti simulasi jadwal di Excel ("Matrik Ruang … S1.S2.S3.xlsx"). Tombol **Simulasi Jadwal** di header Pesan Ruang hanya terlihat oleh pengelola jadwal.
+Desain & keputusan: Project doc `claude/pesanruang-jadwal.md`. `migrations/20270101000100_pesanruang_jadwal.sql` (jalankan setelah `20261206000200_pesanruang_multi_ruang.sql` dan `20261123000800_siporto_semester.sql`,
+sebaiknya juga setelah `20261230000300_beban_mengajar.sql`; aman dijalankan ulang; tidak mengubah Exposed schemas karena tetap di schema `pesanruang`):
+- **Akses**: aplikasi core baru `jadwal` (akses dasar kosong). Superadmin otomatis; `sigitm@` dan `geodesi@` diberi level admin. Admin Pesan Ruang tidak ikut. Menambah orang: Pengguna & Akses → Simulasi Jadwal.
+  Level `pengguna`/`pemantau` = hanya melihat. Query terakhir berkas itu menampilkan siapa saja yang melihat tombolnya.
+- Tabel `jd_semester` (kalender: masa kuliah, UTS, UAS, libur, slot tertutup, bawaan kelas), `jd_mk` (MK yang dibuka; merujuk `siporto.mata_kuliah`, nama & kode tidak disalin), `jd_kelas` (teori/praktikum, kuota, `pola` = lama tiap
+  pertemuan dalam slot 50 menit), `jd_pengampu`, `jd_ruang` (SGLC dan luar departemen), `jd_simulasi` (kuliah/uts/uas, satu final per jenis), `jd_posisi`, `jd_ujian`, `jd_izin` (bentrok yang dibolehkan + alasan), `jd_terbit`.
+  Kolom baru `pesanan.jd_kunci/jd_cap`, `seri.jd_kunci`, `sumber = 'jadwal'`.
+- RPC `pesanruang.jd_*` (20 dengan `jd_simpan_aturan` di bawah), semuanya lewat `private.jd_cek()`. Galat: 42501 akses, 40001 simulasi baru saja diubah orang lain, 55000 sudah final/masih terbit, 22023 isian salah, 23505 ganda, P0002 tidak ada.
+- **Aturan bentrok ditulis dua kali** dan harus diubah bersama: `pesanruang/js/jadwal-aturan.js` (halaman) dan `private.jd_periksa` / `private.jd_periksa_ujian` (penegakan saat final & terbit). `tests/uji_jadwal_aturan.js` membandingkan keduanya.
+- **Terbit** (`jd_terbitkan`) menyamakan Pesan Ruang dengan simulasi final mulai hari ini: hanya ruang departemen, minggu UTS & libur dilewati, pesanan orang lain tidak pernah ditimpa (dilaporkan), agenda terbitan yang diubah/dihapus manual dihormati,
+  tanpa email. Agenda terbitan tidak punya pemilik perorangan; semua pengelola jadwal boleh mengubahnya. Dosen pengampu ditandai sebagai peserta (muncul di Pengingat portal; bisa dimatikan sebelum terbit).
+- Objek lama yang ikut berubah: `pesanruang.saya()` (+`jadwal`), `private.pr_milik`, `pesanruang.agenda`, `pesanruang.rincian` (+`jumlah_peserta`), `siporto.hapus_mk` (MK yang masih dipakai dinonaktifkan). Bila `20261123000200`, `20261126000300`,
+  `20261206000200`, `20261123000600`, atau `20261230000300` dijalankan ulang, jalankan lagi migrasi ini, lalu `20270101000200`.
+
+**Aturan & urutan prioritas** — `migrations/20270101000200_pesanruang_jadwal_aturan.sql` (setelah `20270101000100`; aman dijalankan ulang; dari empat chat Sekprodi S1, 1 Jan 2027):
+- Semua aturan kini punya **tingkat** per semester: 3 wajib (menghalangi final), 2 diutamakan (kuning), 1 imbauan (biru), 0 tidak diperiksa. Dosen, mahasiswa (wajib lawan wajib seangkatan), ruang, dan jam tertutup selalu wajib.
+  Daftar 18 aturan kuliah + 10 aturan ujian beserta urutannya: `ATURAN` di `js/jadwal-aturan.js`; tingkat bawaan juga di `private.jd_aturan_bawaan()`.
+- Pengaturannya di kolom `jd_semester.aturan` (jsonb: `bracket`, `iup`, `kosong`, `ruang`, `tingkat`), diubah dari tombol **Aturan jadwal** (RPC `jd_simpan_aturan`). Trigger `trg_aturan` melengkapi kunci yang belum ada dan
+  menyalin aturan semester terakhir ke semester baru, jadi aturan baru cukup ditambah di `jd_aturan_bawaan()` lalu jalankan `update pesanruang.jd_semester set aturan = aturan`.
+- Aturan baru: `bracket` (jadwal pasti MK bersama FT, dicocokkan menurut nama MK di SIPORTO; jam tampil dan terbitnya memakai jam fakultas 07.00 lewat `private.jd_waktu`), `jambracket`, `pilihanwajib` (dahulu bagian dari `mahasiswa`; izin lama
+  ikut dipindah), `ulang` dan `lintas` (MK yang semua kelasnya bersamaan dengan kuliah wajib kelompok mahasiswa semester lain), `jamkosong`, `ruangprioritas`; ujian: `ulang`, `lintas`, `jam` (salat Jumat).
+- Jangan menjalankan ulang `20270101000100` tanpa menjalankan berkas ini lagi: `jd_periksa`, `jd_periksa_ujian`, `jd_bolehkan`, dan `jd_sasaran` kembali ke versi lama.
+
+UI: `pesanruang/jadwal.html`, `css/jadwal.css`, `js/jadwal-aturan.js` (aturan), `jadwal.js` (kerangka, antrean simpan), `jadwal-data.js` (kalender, impor SIPORTO, kelas, dosen, ruang luar), `jadwal-atur.js` (dialog Aturan jadwal dan Cek mengulang), `jadwal-plot.js` (papan kuliah),
+`jadwal-ujian.js` (papan UTS/UAS), `jadwal-terbit.js` (final, terbit), `jadwal-xlsx.js` (Unduh Excel; dimuat saat diklik). `pesanruang.js`: tombol Simulasi Jadwal, keterangan agenda terbitan di dialog detail,
+dan perbaikan "Jumlah Partisipan" yang kosong lalu terhapus saat agenda diubah.
+
+Uji (data rekaan `tests/data_jadwal/benih.sql`): `tests/db_jadwal.sh` (bangun DB + `tests/34_uji_jadwal.sql` 156 dan `tests/35_uji_jadwal_aturan.sql` 61 pemeriksaan), lalu `node tests/uji_jadwal_aturan.js t 2026-2` (61; termasuk 240 jadwal
+dengan aturan acak halaman = database), `tests/uji_ui_jadwal.sh` (160). Regresi dengan migrasi ini: `14` 89, `19` 27, `20` 43, `uji_ui_pesanruang` 77 + multi 17, `16_uji_siporto` 155, `32_uji_beban_mengajar` 149.

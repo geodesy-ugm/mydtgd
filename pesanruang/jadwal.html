@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta name="robots" content="noindex">
+  <title>Simulasi Jadwal Kuliah & Ujian | Pesan Ruang DTGD</title>
+  <link rel="icon" type="image/png" href="assets/Logo_Geodesi2.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/pesanruang.css">
+  <link rel="stylesheet" href="css/jadwal.css">
+</head>
+<body class="jd">
+  <a class="skip-link" href="#isi">Lewati ke isi</a>
+  <header class="booking-header">
+    <div class="header-left">
+      <img src="assets/Lambang_UGM.png" alt="Lambang UGM" class="logo-header">
+      <img src="assets/Logo_Geodesi.png" alt="Logo Teknik Geodesi" class="logo-header">
+      <div class="header-title">
+        <small>MyDTGD · Pesan Ruang</small>
+        <h1>SIMULASI JADWAL</h1>
+      </div>
+    </div>
+    <div class="header-right">
+      <a href="./" class="btn-login" id="btnAgenda">Agenda Ruang</a>
+      <a href="../" class="btn-link" id="btnPortal">Portal MyDTGD</a>
+      <div class="usermenu" id="userMenu" hidden>
+        <button type="button" class="usertrigger" id="userTrigger" aria-haspopup="true" aria-expanded="false">
+          <span class="avatar" id="userAvatar" aria-hidden="true"></span>
+          <span class="username" id="userName">…</span>
+        </button>
+        <div class="dropdown" id="userDropdown" hidden>
+          <div class="dropdown-head">
+            <strong id="userFull">—</strong>
+            <span id="userEmail">—</span>
+            <span class="role-chips" id="userRoles"></span>
+          </div>
+          <a href="./" class="dropdown-item">Agenda Pesan Ruang</a>
+          <a href="../" class="dropdown-item">Portal MyDTGD</a>
+          <button type="button" class="dropdown-item danger" id="btnLogout">Keluar dari MyDTGD</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div class="jd-atas" id="jdAtas" hidden>
+    <nav class="jd-tab" aria-label="Jenis simulasi">
+      <button type="button" data-tab="kuliah">Simulasi Jadwal Mata Kuliah</button>
+      <button type="button" data-tab="ujian">Simulasi Ujian (UTS/UAS)</button>
+    </nav>
+    <div class="jd-semester">
+      <label for="pilihSemester">Semester</label>
+      <select id="pilihSemester"></select>
+      <button type="button" class="btn-mini" id="btnKalender">Kalender semester</button>
+      <button type="button" class="btn-mini" id="btnAturan">Aturan jadwal</button>
+    </div>
+  </div>
+
+  <main id="isi" tabindex="-1">
+    <div class="jd-muat"><div class="loader"></div><p>Memuat simulasi jadwal…</p></div>
+  </main>
+
+  <div id="modalUtama" class="modal" role="dialog" aria-modal="true" aria-labelledby="modalJudul">
+    <div class="modal-content lebar">
+      <button type="button" class="close" data-tutup aria-label="Tutup">&times;</button>
+      <h2 id="modalJudul"></h2>
+      <div id="modalIsi"></div>
+    </div>
+  </div>
+
+  <div class="saran-dosen" id="saranDosen" role="listbox" aria-label="Saran dosen" hidden></div>
+  <div class="tooltip-content" id="tip" aria-hidden="true" hidden></div>
+  <div class="toast-zone" id="toastZone" aria-live="assertive"></div>
+
+  <footer class="watermark">
+    © <span id="yearNow">2027</span> Departemen Teknik Geodesi FT UGM · Simulasi Jadwal · MyDTGD v2.0
+  </footer>
+
+  <script src="../js/vendor/supabase-2.119.1.js" defer></script>
+  <script src="../js/mydtgd-auth.js" defer></script>
+  <script src="js/vendor/sweetalert2-11.26.25.all.min.js" defer></script>
+  <script src="js/pesanruang-umum.js" defer></script>
+  <script src="js/jadwal-aturan.js" defer></script>
+  <script src="js/jadwal.js" defer></script>
+  <script src="js/jadwal-data.js" defer></script>
+  <script src="js/jadwal-atur.js" defer></script>
+  <script src="js/jadwal-plot.js" defer></script>
+  <script src="js/jadwal-ujian.js" defer></script>
+  <script src="js/jadwal-terbit.js" defer></script>
+</body>
+</html>

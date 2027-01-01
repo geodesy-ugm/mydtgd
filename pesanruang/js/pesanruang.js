@@ -111,6 +111,7 @@
     $("#btnLihatAdmin").hidden = !st.mode;
     $("#modeBanner").hidden = !st.mode;
     $("#btnKelola").hidden = !isAdmin();
+    $("#btnJadwal").hidden = !(st.me && st.me.jadwal) || !!st.mode;          // khusus pengelola jadwal (admin Pesan Ruang biasa tidak melihatnya)
     $("#groupPemilik").hidden = !isAdmin();
     $("#labelSabtu").hidden = !isAdmin();
     $("#openModal").classList.toggle("disabled", !bolehPesan());
@@ -455,6 +456,8 @@
     try { r = await rpc("rincian", { p_id: x.id }); }
     catch (e) { await swalErr("Gagal memuat detail", e); return segarkan(true); }
     const ubah = bolehUbah(r);
+    const dariJadwal = !!(r.dibuat && r.dibuat.sumber === "jadwal");
+    const jumlah = r.jumlah_peserta !== undefined ? r.jumlah_peserta : typeof x.peserta === "number" ? x.peserta : null;   // r.peserta = daftar undangan
     const d = dariIso(r.tanggal);
     const ccTeks = r.cc_label || (r.cc_nama && r.cc_nama.length ? r.cc_nama.map((c) => c.nama || c.email).join(", ") : "-");
     const hk = r.seri && r.seri.mode === "periodik" && (r.seri.hari_ulang || []).length === 5;
@@ -469,13 +472,14 @@
             <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg></button></div>` : ""}
         </div>
         ${r.bentrok_lama ? `<div class="info-kecil warn">Agenda ini bentrok dengan agenda lain sejak di sistem lama. Ubah jam/ruang untuk merapikannya.</div>` : ""}
+        ${dariJadwal ? `<div class="info-kecil">Terbit dari Simulasi Jadwal. Perubahan di sini tidak mengubah simulasinya, dan dibiarkan saat jadwal diterbitkan ulang.</div>` : ""}
         <div class="form-group"><label for="detTgl">Tanggal Penggunaan</label><input type="text" id="detTgl" value="${esc(tglPanjang(d))}" readonly></div>
         <div class="form-group"><label for="detRuang">Ruangan</label><select id="detRuang" disabled></select></div>
         <div class="form-group"><span class="form-label">Waktu Kegiatan</span><div class="waktu-row">
           <select id="detJamMulai" disabled></select><span>:</span><select id="detMenitMulai" disabled></select><span style="padding:0 4px">s/d</span>
           <select id="detJamSelesai" disabled></select><span>:</span><select id="detMenitSelesai" disabled></select></div></div>
         <div class="form-group"><label for="detAcara">Peruntukan Acara</label><textarea id="detAcara" rows="2" maxlength="500" readonly>${esc(r.acara)}</textarea></div>
-        <div class="form-group"><label for="detPeserta">Jumlah Partisipan</label><input type="number" id="detPeserta" value="${r.peserta != null ? esc(r.peserta) : ""}" readonly></div>
+        <div class="form-group"><label for="detPeserta">Jumlah Partisipan</label><input type="number" id="detPeserta" value="${jumlah != null ? esc(jumlah) : ""}" readonly></div>
         <div class="form-group"><label for="detPIC">PIC Kegiatan</label><input type="text" id="detPIC" maxlength="150" value="${esc(r.pic)}" readonly></div>
         ${r.peran === "undangan" ? `<div class="info-kecil" style="background:var(--gold-100);color:#7a5b00">★ Anda diundang / terlibat dalam agenda ini — agenda ini muncul di Pengingat portal Anda.</div>` : ""}
         ${(r.peserta && r.peserta.length) || ubah ? `<div class="det-info"><div class="lbl" style="display:flex;justify-content:space-between;align-items:center;gap:8px">Peserta / undangan
@@ -483,7 +487,7 @@
           <div class="isi">${r.peserta && r.peserta.length ? esc(teksPeserta(r.peserta)) : '<span style="color:#64748b;font-weight:500">Belum ada — tag peserta agar agenda muncul di Pengingat portal mereka.</span>'}</div></div>` : ""}
         ${r.grup ? `<div class="det-info"><div class="lbl">Dipesan bersama (${r.grup.ruang.length} ruang)</div><div class="isi">${esc(r.grup.ruang.join(", "))}</div></div>` : ""}
         ${seri ? `<div class="det-info"><div class="lbl">Seri pemesanan</div><div class="isi">${esc(seri)}</div></div>` : ""}
-        ${r.pemilik ? `<div class="det-info"><div class="lbl">Dipesan oleh</div><div class="isi">${esc(r.pemilik.nama || r.pemilik.email || "-")}${r.pemilik.nama ? ` <span style="color:#64748b;font-weight:500">(${esc(r.pemilik.email)})</span>` : ""}</div></div>
+        ${r.pemilik ? `<div class="det-info"><div class="lbl">Dipesan oleh</div><div class="isi">${dariJadwal && !r.pemilik.email ? `Simulasi Jadwal${r.dibuat.oleh ? ` (diterbitkan ${esc(r.dibuat.oleh)})` : ""}` : esc(r.pemilik.nama || r.pemilik.email || "-")}${r.pemilik.nama ? ` <span style="color:#64748b;font-weight:500">(${esc(r.pemilik.email)})</span>` : ""}</div></div>
           <div class="det-info"><div class="lbl">CC notifikasi pesanan ke</div><div class="isi">${esc(ccTeks)}</div></div>` : ""}
         <div id="saveContainer" hidden style="margin-top:14px">
           ${isAdmin() ? `<div class="form-group"><label for="detPemilik">Pemilik pesanan <span class="badge gold">Admin</span></label><select id="detPemilik"></select></div>` : ""}
