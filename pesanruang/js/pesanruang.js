@@ -111,6 +111,7 @@
     $("#btnLihatAdmin").hidden = !st.mode;
     $("#modeBanner").hidden = !st.mode;
     $("#btnKelola").hidden = !isAdmin();
+    $("#btnOkupansi").hidden = !(st.me && st.me.okupansi) || !!st.mode;      // khusus yang diberi akses Okupansi Ruang (Pengguna & Akses)
     $("#btnJadwal").hidden = !(st.me && st.me.jadwal) || !!st.mode;          // khusus pengelola jadwal (admin Pesan Ruang biasa tidak melihatnya)
     $("#groupPemilik").hidden = !isAdmin();
     $("#labelSabtu").hidden = !isAdmin();

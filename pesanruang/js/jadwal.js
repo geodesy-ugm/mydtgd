@@ -258,6 +258,7 @@
       <select id="pilihSim" ${xs.length ? "" : "hidden"}>${xs.map((x) => `<option value="${x.id}"${s && x.id === s.id ? " selected" : ""}>${esc(x.nama)}${x.final ? " (final)" : ""}</option>`).join("")}</select>
       ${J.ubah ? `<button type="button" class="btn-mini" data-sim="baru">Simulasi baru</button>
       ${s ? `<button type="button" class="btn-mini" data-sim="salin">Salin</button><button type="button" class="btn-mini" data-sim="nama">Ganti nama</button>${s.final ? "" : '<button type="button" class="btn-mini bahaya" data-sim="hapus">Hapus</button>'}` : ""}` : ""}
+      ${s ? `<button type="button" class="btn-mini" data-sim="unduh" title="Unduh ${esc(s.nama)} ke Excel, juga bila belum final">Unduh Excel</button>` : ""}
       ${s ? `<span class="jd-sim-kanan">${J.ubah && !s.final ? `<span class="jd-simpan${J.Antre.buruk ? " bad" : ""}" data-status-simpan role="status">${esc(J.Antre.teks || "")}</span><button type="button" class="btn-mini" data-coba-lagi ${J.Antre.buruk ? "" : "hidden"}>Simpan lagi</button>
         <button type="button" class="btn-mini" id="btnUrung" title="Urungkan (Ctrl+Z)">Urungkan</button><button type="button" class="btn-mini" id="btnUlang" title="Ulangi (Ctrl+Y)">Ulangi</button>` : ""}<button type="button" class="btn-mini jd-tombol-masalah" id="btnMasalah" aria-controls="panelMasalah"></button></span>` : ""}
     </div>${s && s.final ? `<div class="jd-pita final"><span><strong>${esc(s.nama)} sudah final.</strong> Papan dikunci agar tetap sama dengan yang diterbitkan.</span>${J.ubah ? '<button type="button" class="btn-mini" data-sim="buka">Buka kembali untuk diubah</button>' : ""}</div>` : ""}`;
@@ -270,6 +271,7 @@
   J.aksiSimulasi = async (aksi, jenis) => {
     const s = J.sim(jenis), kode = J.D.semester.kode;
     await J.Antre.tuntas();
+    if (aksi === "unduh") { J.unduhExcel(s); return; }
     if (aksi === "baru" || aksi === "salin") {
       const nama = await mintaNama(aksi === "baru" ? "Simulasi baru" : `Salin ${s.nama}`, namaBaru(jenis), aksi === "baru" ? "Buat" : "Salin");
       if (!nama) return;

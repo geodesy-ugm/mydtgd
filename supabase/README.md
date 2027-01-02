@@ -677,7 +677,7 @@ sebaiknya juga setelah `20261230000300_beban_mengajar.sql`; aman dijalankan ulan
 - **Terbit** (`jd_terbitkan`) menyamakan Pesan Ruang dengan simulasi final mulai hari ini: hanya ruang departemen, minggu UTS & libur dilewati, pesanan orang lain tidak pernah ditimpa (dilaporkan), agenda terbitan yang diubah/dihapus manual dihormati,
   tanpa email. Agenda terbitan tidak punya pemilik perorangan; semua pengelola jadwal boleh mengubahnya. Dosen pengampu ditandai sebagai peserta (muncul di Pengingat portal; bisa dimatikan sebelum terbit).
 - Objek lama yang ikut berubah: `pesanruang.saya()` (+`jadwal`), `private.pr_milik`, `pesanruang.agenda`, `pesanruang.rincian` (+`jumlah_peserta`), `siporto.hapus_mk` (MK yang masih dipakai dinonaktifkan). Bila `20261123000200`, `20261126000300`,
-  `20261206000200`, `20261123000600`, atau `20261230000300` dijalankan ulang, jalankan lagi migrasi ini, lalu `20270101000200`, `20270101000300`, dan `20270101000400`.
+  `20261206000200`, `20261123000600`, atau `20261230000300` dijalankan ulang, jalankan lagi migrasi ini, lalu `20270101000200`, `20270101000300`, `20270101000400`, dan `20270102000100`.
 
 **Aturan & urutan prioritas** — `migrations/20270101000200_pesanruang_jadwal_aturan.sql` (setelah `20270101000100`; aman dijalankan ulang; dari empat chat Sekprodi S1, 1 Jan 2027):
 - Semua aturan kini punya **tingkat** per semester: 3 wajib (menghalangi final), 2 diutamakan (kuning), 1 imbauan (biru), 0 tidak diperiksa. Dosen, mahasiswa (wajib lawan wajib seangkatan), ruang, dan jam tertutup selalu wajib.
@@ -693,7 +693,7 @@ UI: `pesanruang/jadwal.html`, `css/jadwal.css`, `js/jadwal-aturan.js` (aturan), 
 dan perbaikan "Jumlah Partisipan" yang kosong lalu terhapus saat agenda diubah.
 
 - **Susun otomatis** (tanpa SQL): `pesanruang/js/jadwal-susun.js` (dialog) dan `jadwal-susun-mesin.js` (Web Worker). Mesin tidak punya aturan sendiri; semua penilaian lewat `jadwal-aturan.js`,
-  jadi aturan baru cukup ditambah di sana dan di SQL. Kotak terkunci tidak dipindah; yang melanggar aturan wajib dibiarkan di daftar. Uji: `node tests/uji_jadwal_susun.js` (21, tanpa database).
+  jadi aturan baru cukup ditambah di sana dan di SQL. Kotak terkunci tidak dipindah; yang melanggar aturan wajib dibiarkan di daftar. Uji: `node tests/uji_jadwal_susun.js` (24, tanpa database).
 
 **Istirahat & ambil jadwal semester lain** — `migrations/20270101000300_pesanruang_jadwal_istirahat.sql` (setelah `20270101000200`; aman dijalankan ulang; 1 Jan 2027 malam):
 - Empat aturan baru: `maksmhs` dan `jedamhs` (diutamakan), `maksdosen` dan `jedadosen` (imbauan). Angkanya di `jd_semester.aturan -> istirahat` `{maks: 3, maks_dosen: 3, jeda: 40}`, diatur di Aturan jadwal → Batas harian dan jeda.
@@ -707,5 +707,14 @@ dan perbaikan "Jumlah Partisipan" yang kosong lalu terhapus saat agenda diubah.
   otomatis mendapat ruang briefing yang kosong di jam pertamanya, saat ditaruh sendiri maupun lewat Susun otomatis.
 - `jd_semester.aturan -> sglc` `{semester: [1], mk: [nama, …]}`: kuliah teori S1 di SGLC (`private.jd_di_sglc`, di halaman `diSglc`); yang lain di departemen. Aturan `sglc` berlaku dua arah dan kini diutamakan. Diatur di Aturan jadwal → Kuliah di SGLC.
 
+**Unduh draf & jumlah kemungkinan** (2 Jan 2027, tanpa SQL): tombol Unduh Excel di baris simulasi berlaku juga untuk yang belum final. `jadwal-susun-mesin.js` melaporkan `kemungkinan` (log10 hasil kali pilihan letak tiap kotak yang memenuhi
+aturan wajibnya sendiri) dan `ditimbang`; dialog Susun otomatis menampilkannya.
+
+**Okupansi Ruang** — `migrations/20270102000100_pesanruang_okupansi.sql` (setelah `20270101000100`; aman dijalankan ulang), `pesanruang/okupansi.html`, `css/okupansi.css`, `js/okupansi-hitung.js` (tanpa DOM), `js/okupansi.js`:
+- Aplikasi core `okupansi`, akses dasar kosong: superadmin otomatis, dwi.sapto@ & hanifahdwi@ admin; orang lain lewat Pengguna & Akses. Admin Pesan Ruang dan pengelola jadwal tidak otomatis ikut. `pesanruang.saya()` + `okupansi`.
+- RPC `okupansi(dari, sampai)` (paling panjang 800 hari) mengirim pesanan sebagai larik ringkas tanpa PIC/email; semua pengaturan dihitung di browser. Okupansi = menit terpakai / (jam hitung x hari Senin–Sabtu), pesanan bertumpuk dihitung sekali.
+- Kategori kegiatan dikenali dari nama acara (`ATURAN` di `okupansi-hitung.js`, urutannya penting); yang dibetulkan manual di tabel `okupansi_kategori` lewat `okupansi_kategori_simpan`.
+- Setiap `css/okupansi.css` atau `js/okupansi*.js` berubah, naikkan `?v=` di `okupansi.html`. Uji: `38_uji_okupansi.sql` 21, `node tests/uji_okupansi.js` 19, `UJI=uji_ui_okupansi tests/uji_ui_jadwal.sh` 54.
+
 Uji (data rekaan `tests/data_jadwal/benih.sql`): `tests/db_jadwal.sh` (bangun DB + `tests/34_uji_jadwal.sql` 156, `tests/35_uji_jadwal_aturan.sql` 61, `tests/36_uji_jadwal_istirahat.sql` 25, dan `tests/37_uji_jadwal_ruang.sql` 17 pemeriksaan), lalu `node tests/uji_jadwal_aturan.js t 2026-2` (61; termasuk 240 jadwal
-dengan aturan acak halaman = database), `node tests/uji_jadwal_salin.js` (12), `tests/uji_ui_jadwal.sh` (215). Regresi dengan migrasi ini: `14` 89, `19` 27, `20` 43, `uji_ui_pesanruang` 77 + multi 17, `16_uji_siporto` 155, `32_uji_beban_mengajar` 149.
+dengan aturan acak halaman = database), `node tests/uji_jadwal_salin.js` (12), `tests/uji_ui_jadwal.sh` (217 + okupansi 54). Regresi dengan migrasi ini: `14` 89, `19` 27, `20` 43, `uji_ui_pesanruang` 77 + multi 17, `16_uji_siporto` 155, `32_uji_beban_mengajar` 149.

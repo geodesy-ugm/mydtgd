@@ -170,7 +170,8 @@ def uji_papan(p):
     # susun otomatis: papan kosong -> dihitung di Web Worker -> disetujui -> tersimpan -> diurungkan
     isi = lambda: db("select count(*) from pesanruang.jd_posisi")[0][0]
     p.click("#laci [data-aksi=susun]"); p.wait_for_selector("#susunMulai"); cek("Aturan jadwal" in p.locator("#susunIsi").inner_text() and p.locator("[name=cara]").count() == 0, "susun otomatis: papan kosong, tidak perlu memilih cara"); shot(p, "07a_susun_awal")
-    p.click("#susunMulai"); p.wait_for_selector("#susunTeks"); shot(p, "07b_susun_jalan"); p.wait_for_selector("#susunPasang", timeout=60000); shot(p, "07c_susun_hasil")
+    p.click("#susunMulai"); p.wait_for_selector("#susunTeks"); p.wait_for_function("document.querySelector('#susunBanyak').textContent.includes('kemungkinan susunan')"); a = p.locator("#susunBanyak").inner_text(); shot(p, "07b_susun_jalan"); p.wait_for_selector("#susunPasang", timeout=60000); shot(p, "07c_susun_hasil")
+    c = p.locator("#susunBanyak").inner_text(); cek(f"{n} pertemuan, masing-masing punya rata-rata" in a and "× 10" in a and "Dipilih dari sekitar" in c and "digit" in c and "ditimbang sistem" in c, f"jumlah kemungkinan susunan disebut: {c!r}")
     cek(f"{n} dari {n} pertemuan mendapat tempat" in p.locator("#susunIsi").inner_text() and isi() == 0, f"semua mendapat tempat, papan belum berubah sebelum disetujui: {p.locator('#susunIsi p').first.inner_text()!r}")
     p.click("#susunPasang"); p.wait_for_selector("#modalUtama", state="hidden"); tersimpan(p); shot(p, "07d_susun_papan")
     keras = lambda: db("select count(*) from pesanruang.jd_simulasi s cross join lateral private.jd_periksa(s.id) m where s.jenis = 'kuliah' and m.keras")[0][0]
@@ -252,6 +253,8 @@ def uji_papan(p):
 def uji_final_terbit(p):
     p.click("[data-sim=salin]"); p.wait_for_selector(".swal2-input"); cek(p.input_value(".swal2-input") == "Simulasi 2", "nama salinan diusulkan"); swal_ok(p); p.wait_for_timeout(800)
     cek(p.locator("#pilihSim option").all_inner_texts() == ["Simulasi 1", "Simulasi 2"] and p.locator("#papan .blok").count() > 0, "salinan dibuat dan langsung dibuka")
+    with p.expect_download() as d: p.click("[data-sim=unduh]")
+    cek("Simulasi 2.xlsx" in d.value.suggested_filename, f"draf bisa diunduh langsung dari papan: {d.value.suggested_filename}")
     p.click("[data-langkah=terbit]"); p.wait_for_selector("#tUnduh"); cek("Jadikan satu simulasi final dulu" in p.locator("#tIsi").inner_text(), "belum final: belum bisa terbit")
     p.locator("tr", has_text="Simulasi 2").locator("[data-final]").click(); t = swal_teks(p); cek("belum diletakkan" in t, "peringatan: masih ada pertemuan di luar papan"); swal_ok(p); p.wait_for_selector("#tTerbit", timeout=15000)
     teks = p.locator("#tIsi").inner_text(); n = int(teks.split("\n")[0].replace(".", "")); shot(p, "09_terbit", True)
@@ -415,7 +418,7 @@ def uji_ambil(p):
 
 def uji_pemantau(b):
     p = buka(b, LIHAT, "Pemantau"); p.goto(HAL + "#kuliah/plot"); p.wait_for_selector("#papan .mx-baris")
-    cek(p.locator("[data-sim]").count() == 0 and p.locator("#btnUrung").count() == 0, "pemantau: tanpa tombol ubah"); p.select_option("#pilihSim", label="Simulasi 1"); p.wait_for_timeout(300)
+    cek(p.locator("[data-sim]:not([data-sim=unduh])").count() == 0 and p.locator("[data-sim=unduh]").is_visible() and p.locator("#btnUrung").count() == 0, "pemantau: tanpa tombol ubah, tetap bisa mengunduh Excel"); p.select_option("#pilihSim", label="Simulasi 1"); p.wait_for_timeout(300)
     seret(p, kotak(p, "4A Sistem Informasi Geografis"), sel(p, "D:III.6", 9)); cek(posisi("4A Sistem Informasi Geografis")[2] == "III.5", "pemantau tidak bisa menyeret")
     p.click("[data-langkah=mk]"); p.wait_for_selector("#tabelMk"); cek(p.locator("#tabelMk .kuota").first.is_disabled() and p.locator("#btnImpor").count() == 0, "pemantau: tabel hanya baca")
     p.click("#btnAturan"); p.wait_for_selector("#fAtur"); cek(p.locator("#fAtur input:enabled, #fAtur select:enabled").count() == 0 and p.locator("#fAtur button[type=submit]").count() == 0 and p.locator("#atrFt tr[data-i]").count() == 5, "pemantau: aturan bisa dibaca, tidak bisa diubah"); p.close()
@@ -447,7 +450,7 @@ def uji_tablet(b):
     ev("touchStart", x, y); p.wait_for_timeout(480); cek(p.locator(".jd-hantu").count() == 1, "tablet: tahan sebentar, kotak terangkat")
     for i in range(1, 9): ev("touchMove", x + (t["x"] + 15 - x) * i / 8, y + (t["y"] + 20 - y) * i / 8); p.wait_for_timeout(20)
     ev("touchEnd"); p.wait_for_timeout(300); tersimpan(p); cek(posisi("2B Kalkulus Uji") is not None and posisi("2B Kalkulus Uji")[0] == 5 and posisi("2B Kalkulus Uji")[2] == "III.1", f"tablet: diseret dengan jari ke Jumat III.1 {posisi('2B Kalkulus Uji')}")
-    p.evaluate("scrollTo(0, 0)"); p.wait_for_timeout(150); a = kotak(p, "2B Kalkulus Uji").bounding_box(); g = "document.querySelector('#gulir').scrollTop + scrollY"; g0 = p.evaluate(g); ev("touchStart", a["x"] + 20, min(a["y"] + 10, 1150))
+    kotak(p, "2B Kalkulus Uji").evaluate("(el) => el.scrollIntoView({ block: 'center' })"); p.wait_for_timeout(200); a = kotak(p, "2B Kalkulus Uji").bounding_box(); g = "document.querySelector('#gulir').scrollTop + scrollY"; g0 = p.evaluate(g); ev("touchStart", a["x"] + 20, min(a["y"] + 10, 1150))
     for i in range(1, 9): ev("touchMove", a["x"] + 20, min(a["y"] + 10, 1150) - 15 * i); p.wait_for_timeout(12)
     diangkat = p.locator(".jd-hantu").count(); ev("touchEnd"); p.wait_for_timeout(400); cek(diangkat == 0 and p.evaluate(g) > g0, "tablet: usapan cepat menggulir, bukan mengangkat kotak"); ctx.close()
 

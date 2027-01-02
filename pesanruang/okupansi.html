@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta name="robots" content="noindex">
+  <title>Okupansi Ruang | Pesan Ruang DTGD</title>
+  <link rel="icon" type="image/png" href="assets/Logo_Geodesi2.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/pesanruang.css?v=20270102a">
+  <link rel="stylesheet" href="css/okupansi.css?v=20270102a">
+</head>
+<body class="ok">
+  <a class="skip-link" href="#isi">Lewati ke isi</a>
+  <header class="booking-header">
+    <div class="header-left">
+      <img src="assets/Lambang_UGM.png" alt="Lambang UGM" class="logo-header">
+      <img src="assets/Logo_Geodesi.png" alt="Logo Teknik Geodesi" class="logo-header">
+      <div class="header-title">
+        <small>MyDTGD · Pesan Ruang</small>
+        <h1>OKUPANSI RUANG</h1>
+      </div>
+    </div>
+    <div class="header-right">
+      <a href="./" class="btn-login" id="btnAgenda">Agenda Ruang</a>
+      <a href="jadwal.html" class="btn-login" id="btnJadwal" hidden>Simulasi Jadwal</a>
+      <a href="../" class="btn-link" id="btnPortal">Portal MyDTGD</a>
+      <div class="usermenu" id="userMenu" hidden>
+        <button type="button" class="usertrigger" id="userTrigger" aria-haspopup="true" aria-expanded="false">
+          <span class="avatar" id="userAvatar" aria-hidden="true"></span>
+          <span class="username" id="userName">…</span>
+        </button>
+        <div class="dropdown" id="userDropdown" hidden>
+          <div class="dropdown-head">
+            <strong id="userFull">—</strong>
+            <span id="userEmail">—</span>
+            <span class="role-chips" id="userRoles"></span>
+          </div>
+          <a href="./" class="dropdown-item">Agenda Pesan Ruang</a>
+          <a href="../" class="dropdown-item">Portal MyDTGD</a>
+          <button type="button" class="dropdown-item danger" id="btnLogout">Keluar dari MyDTGD</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main id="isi" tabindex="-1">
+    <div class="ok-muat"><div class="loader"></div><p>Menghitung pemakaian ruang…</p></div>
+  </main>
+
+  <div id="modalUtama" class="modal" role="dialog" aria-modal="true" aria-labelledby="modalJudul">
+    <div class="modal-content lebar">
+      <button type="button" class="close" data-tutup aria-label="Tutup">&times;</button>
+      <h2 id="modalJudul"></h2>
+      <div id="modalIsi"></div>
+    </div>
+  </div>
+  <div class="tooltip-content" id="tip" aria-hidden="true" hidden></div>
+  <div class="toast-zone" id="toastZone" aria-live="assertive"></div>
+
+  <footer class="watermark">
+    © <span id="yearNow">2027</span> Departemen Teknik Geodesi FT UGM · Okupansi Ruang · MyDTGD v2.0
+  </footer>
+
+  <script src="../js/vendor/supabase-2.119.1.js" defer></script>
+  <script src="../js/mydtgd-auth.js" defer></script>
+  <script src="js/pesanruang-umum.js" defer></script>
+  <!-- ?v= dinaikkan setiap css/okupansi.css atau js/okupansi*.js berubah, supaya semua orang mendapat versi baru tanpa Ctrl+F5 -->
+  <script src="js/okupansi-hitung.js?v=20270102a" defer></script>
+  <script src="js/okupansi.js?v=20270102a" defer></script>
+</body>
+</html>

@@ -26,23 +26,26 @@ if (typeof WorkerGlobalScope !== "undefined" && self instanceof WorkerGlobalScop
     if (bahan) return S;                                                                                 // hanya untuk uji: biaya cepat dibandingkan dengan JadwalAturan
     const rnd = acak(benih), { pos, bebas, opsi } = S, bisa = bebas.filter((k) => opsi.get(k).length), PUTAR = Math.max(1500, langkahPerKotak * bisa.length);
     const awal = bisa.map((k) => [k, opsi.get(k).length + rnd()]).sort((a, b) => b[1] - a[1]).map((x) => x[0]);   // diambil dari belakang: pilihan tersedikit lebih dulu
-    let total = 0, nilai = Infinity, terbaik = [], baru = false, hasil = null, pakai = 0, mulai = 0, langkah = 0, membaik = 0, putaran = 0, antre = [], usai = !bisa.length, berhenti = false;
+    const isi = bisa.map((k) => (S.banyak ? S.banyak(k) : opsi.get(k).length)), kemungkinan = { log: isi.reduce((n, x) => n + Math.log10(x), 0), kotak: bisa.length, rata: bisa.length ? isi.reduce((n, x) => n + x, 0) / bisa.length : 0 };   // hanya dihitung, tidak dijelajahi satu per satu
+    let ditimbang = 0, total = 0, nilai = Infinity, terbaik = [], baru = false, hasil = null, pakai = 0, mulai = 0, langkah = 0, membaik = 0, putaran = 0, antre = [], usai = !bisa.length, berhenti = false;
     const catat = () => { if (total >= nilai - 1e-6) return; if (nilai - total > 0.5) membaik = putaran; nilai = total; terbaik = bisa.map((k) => [k, pos.get(k)]); baru = true; };
     const kembali = () => { bisa.forEach((k) => S.lepas(k)); terbaik.forEach(([k, p]) => S.pasang(k, p)); total = nilai; };
     function satu(t) {
-      if (awal.length) { const k = awal.pop(), [p, c] = S.cari(k, 0.05, rnd); S.pasang(k, p); total += c; if (!awal.length) { mulai = t; catat(); } return; }
+      if (awal.length) { const k = awal.pop(), [p, c] = S.cari(k, 0.05, rnd); ditimbang += opsi.get(k).length; S.pasang(k, p); total += c; if (!awal.length) { mulai = t; catat(); } return; }
       const maju = Math.max(langkah / PUTAR, (t - mulai) / lamaPutaran);
       if (maju >= 1) { kembali(); putaran++; mulai = t; langkah = 0; const s = keadaan(); if (!(s.keras + s.lunak + s.imbauan) || putaran - membaik > putaranSabar) berhenti = true; return; }
       if (!antre.length) antre = bisa.map((k) => [k, rnd()]).sort((a, b) => a[1] - b[1]).map((x) => x[0]);
       const k = antre.pop(), lama = pos.get(k), suhu = 1.2 * (0.1 / 1.2) ** maju; S.lepas(k);
       const cl = S.biaya(k, lama); if (cl < suhu && rnd() < 0.5) { S.pasang(k, lama); return; }             // sudah baik: separuhnya dilewati
-      langkah++; const [p, c] = S.cari(k, suhu, rnd); S.pasang(k, p); total += c - cl; catat();
+      langkah++; ditimbang += opsi.get(k).length; const [p, c] = S.cari(k, suhu, rnd); S.pasang(k, p); total += c - cl; catat();
     }
     function keadaan() {
       if (baru) { const kini = bisa.map((k) => [k, pos.get(k)]), t = total; kembali(); hasil = S.hitung(); bisa.forEach((k) => S.lepas(k)); kini.forEach(([k, p]) => S.pasang(k, p)); total = t; baru = false; }
       return { ...hasil, maju: Math.min(1, (putaran + Math.max(langkah / PUTAR, (pakai - mulai) / lamaPutaran)) / (putaranSabar + 1)) };
     }
     return {
+      /** Banyaknya susunan yang mungkin (10^log): hasil kali pilihan letak tiap kotak yang memenuhi aturan wajibnya sendiri, sebelum bentrok antarkotak diperiksa. */
+      kemungkinan, get ditimbang() { return ditimbang; },
       /** Bekerja selama ms, lalu kembali supaya pesan lain bisa diterima. */
       langkah(ms) {
         const t0 = Date.now(); let t = t0;
@@ -154,7 +157,7 @@ if (typeof WorkerGlobalScope !== "undefined" && self instanceof WorkerGlobalScop
     }
     const opsi = new Map(), jamnya = new Map();
     bebas.forEach((k) => { const b = K.blok.get(k), os = susunOpsi(k), g = new Map(); opsi.set(k, os); os.forEach((p) => { const x = p.h * 100 + p.s; if (!g.has(x)) g.set(x, [p.h, p.s, tetapWaktu(b, p), []]); g.get(x)[3].push([p, tetapRuang(b, p), terpakai(p)]); }); jamnya.set(k, [...g.values()]); });
-    return mesin({ pos, bebas, opsi, pasang, lepas, keras: (k, p) => A.cekTaruh(K, pos, k, p, { izin }).keras.length,
+    return mesin({ pos, bebas, opsi, banyak: (k) => opsi.get(k).filter((p) => p.r).length || opsi.get(k).length, pasang, lepas, keras: (k, p) => A.cekTaruh(K, pos, k, p, { izin }).keras.length,
       biaya: (k, p) => { const i = no.get(k), b = B[i]; return tetapWaktu(b, p) + biayaWaktu(i, p.h, p.s) + tetapRuang(b, p) + biayaRuang(i, p, terpakai(p)); },
       cari(k, suhu, rnd) {
         const i = no.get(k), ruah = suhu * 9; let pilih = null, c = Infinity, n = Infinity;              // ruah: letak yang semahal ini praktis tidak mungkin terpilih
@@ -226,14 +229,14 @@ if (typeof WorkerGlobalScope !== "undefined" && self instanceof WorkerGlobalScop
   return { kuliah, ujian };
 });
 
-/* Percakapan dengan halaman: {jenis, D, awal, izin, ulang, aturan, letakKuliah} → {tipe:"maju"|"selesai"}; "berhenti" = pakai yang terbaik sejauh ini. */
+/* Percakapan dengan halaman: {jenis, D, awal, izin, ulang, aturan, letakKuliah} → {tipe:"mulai", kemungkinan}, {tipe:"maju"|"selesai", ditimbang}; "berhenti" = pakai yang terbaik sejauh ini. */
 if (typeof WorkerGlobalScope !== "undefined" && self instanceof WorkerGlobalScope) {
   let m = null;
   self.onmessage = ({ data }) => {
     if (data === "berhenti") { if (m) m.berhenti(); return; }
     const K = self.JadwalAturan.siapkan(data.D), o = { ulang: data.ulang, izin: data.izin, letakKuliah: data.letakKuliah };
     m = data.jenis === "kuliah" ? self.JadwalSusun.kuliah(K, data.awal, o) : self.JadwalSusun.ujian(K, data.awal, data.aturan, o);
-    const putar = () => { const s = m.langkah(200); self.postMessage(s.usai ? { tipe: "selesai", ...m.tuntas() } : { tipe: "maju", ...s }); if (!s.usai) setTimeout(putar, 0); };
-    putar();
+    const putar = () => { const s = m.langkah(200); self.postMessage(s.usai ? { tipe: "selesai", ...m.tuntas(), ditimbang: m.ditimbang } : { tipe: "maju", ...s, ditimbang: m.ditimbang }); if (!s.usai) setTimeout(putar, 0); };
+    self.postMessage({ tipe: "mulai", kemungkinan: m.kemungkinan }); putar();
   };
 }

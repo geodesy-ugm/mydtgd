@@ -34,6 +34,16 @@ ok([...pos].every(([k, p]) => { const b = K.blok.get(k); return b.m.ke > 1 || b.
 ok([...K.blok.values()].every((a) => [...K.blok.values()].every((b) => a === b || a.kelas !== b.kelas || pos.get(a.key).h !== pos.get(b.key).h)), "dua pertemuan kelas yang sama tidak di hari yang sama");
 ok(![...pos.values()].some((p) => p.r === "D:RS.1"), "ruang sidang tidak dipakai kuliah");
 
+/* banyaknya kemungkinan susunan: dihitung ulang dengan cara lambat (setiap hari x slot x ruang ditanyakan ke JadwalAturan) */
+{
+  const m = S.kuliah(K, new Map(), CEPAT), sglc = [...K.ruang.values()].filter((r) => r.luar && r.gedung === "SGLC"), kelas = [...K.ruang.values()].filter((r) => r.kelompok === "kuliah"), lab = [...K.ruang.values()].filter((r) => r.kelompok === "lab"), lap = [...K.ruang.values()].filter((r) => r.gedung === "Luar ruang");
+  let log = 0; K.blok.forEach((b) => { let x = 0; const diLap = A.keLapangan(b), rs = diLap ? lap : b.jenis === "praktikum" ? lab : b.m.sglc ? sglc : kelas, arah = diLap ? [...kelas.filter((r) => r.briefing).map((r) => r.kode), null] : [null];
+    for (let d = 1; d <= 5; d++) for (let s = 1; s + b.lama <= 13; s++) for (const r of rs) for (const a of arah) if (!A.sendiri(K, b, { h: d, s, r: r.kunci, a, k: false }).some((q) => q.keras)) x++; log += Math.log10(x); });
+  ok(Math.abs(m.kemungkinan.log - log) < 1e-6 && m.kemungkinan.kotak === K.blok.size && log > 50, `kemungkinan susunan: 10^${log.toFixed(1)} untuk ${K.blok.size} pertemuan, sama dengan hitungan satu per satu`);
+  const pos = new Map(h.letak), kunci = new Map([...pos].map(([k, p], i) => [k, { ...p, k: i > 2 }])), sisa = S.kuliah(K, kunci, { ...CEPAT, ulang: true }); ok(sisa.kemungkinan.kotak === 3 && sisa.kemungkinan.log < 9, `hanya kotak yang disusun yang dihitung (3 kotak: 10^${sisa.kemungkinan.log.toFixed(1)})`);
+  while (!m.langkah(50).usai) if (m.ditimbang > 1e5) m.berhenti(); ok(m.ditimbang > 1e5, "jumlah susunan yang ditimbang ikut dilaporkan");
+}
+
 /* istirahat: paling banyak 3 kelas sehari dan selalu ada jeda, mahasiswa maupun dosen (sudah termasuk "semua aturan terpenuhi" di atas; dihitung ulang di sini tanpa mesin aturan) */
 {
   const hari = new Map(), langgar = []; pos.forEach((p, k) => { const b = K.blok.get(k); [...(b.kel || ["A", "B"]).map((l) => `${b.m.program}${b.m.ke}${l}`), ...b.dosen].forEach((g) => { const x = `${g}|${p.h}`; if (!hari.has(x)) hari.set(x, []); hari.get(x).push([p.s, p.s + b.lama, b.kelas]); }); });
