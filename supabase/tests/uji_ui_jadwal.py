@@ -253,6 +253,13 @@ def uji_papan(p):
 def uji_final_terbit(p):
     p.click("[data-sim=salin]"); p.wait_for_selector(".swal2-input"); cek(p.input_value(".swal2-input") == "Simulasi 2", "nama salinan diusulkan"); swal_ok(p); p.wait_for_timeout(800)
     cek(p.locator("#pilihSim option").all_inner_texts() == ["Simulasi 1", "Simulasi 2"] and p.locator("#papan .blok").count() > 0, "salinan dibuat dan langsung dibuka")
+    p.click("[data-sim=okupansi]"); p.wait_for_selector(".jd-oku"); t = p.locator(".jd-oku").first.inner_text()
+    sql = """select round(coalesce(sum(extract(epoch from sz.selesai - sl.mulai) / 60), 0) / ((select count(*) from pesanruang.ruang where kelompok = 'kuliah' and aktif and cek_bentrok) * %s) * 100, 1)::text
+      from pesanruang.jd_simulasi s join pesanruang.jd_posisi p on p.simulasi_id = s.id join pesanruang.jd_kelas k on k.id = p.kelas_id join pesanruang.ruang r on r.kode = p.ruang and r.kelompok = 'kuliah' and r.aktif and r.cek_bentrok
+      join private.jd_slot() sl on sl.no = p.slot join private.jd_slot() sz on sz.no = p.slot + k.pola[p.ke] - 1 where s.nama = 'Simulasi 1' and s.jenis = 'kuliah' and s.semester = '2026-2'"""
+    a, c = (db(sql, n)[0][0].replace(".", ",") + "%" for n in (72 * 60, 50 * 60))
+    cek("Simulasi 1" in t and "Simulasi 2" in t and a != "0,0%" and a in t, f"perkiraan okupansi: kedua simulasi dibandingkan, angkanya sama dengan database ({a} selama masa kuliah)")
+    p.select_option("#okuJam", "kerja"); cek(c in p.locator(".jd-oku").first.inner_text() and "50 jam per ruang" in p.locator("#okuIsi").inner_text(), f"jam hitung 07.00-17.00 Senin-Jumat: {c}"); p.select_option("#okuRuang", "lab"); cek("Lab" in p.locator(".jd-oku").nth(1).inner_text(), "okupansi laboratorium bisa dipilih"); p.keyboard.press("Escape")
     with p.expect_download() as d: p.click("[data-sim=unduh]")
     cek("Simulasi 2.xlsx" in d.value.suggested_filename, f"draf bisa diunduh langsung dari papan: {d.value.suggested_filename}")
     p.click("[data-langkah=terbit]"); p.wait_for_selector("#tUnduh"); cek("Jadikan satu simulasi final dulu" in p.locator("#tIsi").inner_text(), "belum final: belum bisa terbit")
@@ -418,7 +425,7 @@ def uji_ambil(p):
 
 def uji_pemantau(b):
     p = buka(b, LIHAT, "Pemantau"); p.goto(HAL + "#kuliah/plot"); p.wait_for_selector("#papan .mx-baris")
-    cek(p.locator("[data-sim]:not([data-sim=unduh])").count() == 0 and p.locator("[data-sim=unduh]").is_visible() and p.locator("#btnUrung").count() == 0, "pemantau: tanpa tombol ubah, tetap bisa mengunduh Excel"); p.select_option("#pilihSim", label="Simulasi 1"); p.wait_for_timeout(300)
+    cek(p.locator("[data-sim]:not([data-sim=unduh]):not([data-sim=okupansi])").count() == 0 and p.locator("[data-sim=unduh]").is_visible() and p.locator("#btnUrung").count() == 0, "pemantau: tanpa tombol ubah, tetap bisa mengunduh Excel dan melihat okupansi"); p.select_option("#pilihSim", label="Simulasi 1"); p.wait_for_timeout(300)
     seret(p, kotak(p, "4A Sistem Informasi Geografis"), sel(p, "D:III.6", 9)); cek(posisi("4A Sistem Informasi Geografis")[2] == "III.5", "pemantau tidak bisa menyeret")
     p.click("[data-langkah=mk]"); p.wait_for_selector("#tabelMk"); cek(p.locator("#tabelMk .kuota").first.is_disabled() and p.locator("#btnImpor").count() == 0, "pemantau: tabel hanya baca")
     p.click("#btnAturan"); p.wait_for_selector("#fAtur"); cek(p.locator("#fAtur input:enabled, #fAtur select:enabled").count() == 0 and p.locator("#fAtur button[type=submit]").count() == 0 and p.locator("#atrFt tr[data-i]").count() == 5, "pemantau: aturan bisa dibaca, tidak bisa diubah"); p.close()

@@ -298,3 +298,10 @@
 }
 @media (prefers-reduced-motion: reduce) { .blok.kedip { animation: none; outline: 4px solid var(--gold-500); } .jd-hantu .blok { transform: none; } }
 @media print { .mx-pita, .jd-atas .btn-mini, .jd-langkah-baris, .jd-alat, .jd-sim, .jd-ket, .jd-laci, .jd-bar, .watermark { display: none !important; } .jd-papan { display: block; } .jd-gulir { max-height: none; overflow: visible; border: 0; } }
+
+/* --- perkiraan okupansi tiap simulasi (jadwal-okupansi.js) --- */
+.jd-oku-atur { display: flex; flex-wrap: wrap; gap: 10px 20px; margin: 6px 0 12px; } .jd-oku-atur label { display: inline-flex; align-items: center; gap: 8px; font-size: .88rem; font-weight: 600; } .jd-oku-atur select { height: 36px; border: 1px solid var(--ink-300); border-radius: 9px; background: #fff; padding: 0 8px; font-weight: 600; }
+.jd-oku-gulir { overflow-x: auto; margin: 10px 0 16px; }
+.jd .jd-oku { width: 100%; min-width: 0; border-collapse: collapse; font-size: .86rem; } .jd .jd-oku th, .jd .jd-oku td { width: auto; height: auto; position: static; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: left; padding: 8px 12px 8px 0; white-space: nowrap; vertical-align: middle; }
+.jd .jd-oku th { font-size: .78rem; font-weight: 700; color: var(--ink-500); white-space: normal; } .jd .jd-oku .kini { color: var(--blue-700, #1a4fb5); } .jd .jd-oku tr.kini td:first-child { font-weight: 800; } .jd .jd-oku small { color: var(--ink-500); }
+.jd-oku-batang { display: inline-block; width: 110px; height: 10px; margin-right: 9px; border-radius: 0 4px 4px 0; background: #edf1f7; vertical-align: middle; overflow: hidden; } .jd-oku-batang i { display: block; height: 100%; background: var(--blue-600); border-radius: 0 4px 4px 0; }

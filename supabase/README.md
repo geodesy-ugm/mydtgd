@@ -710,6 +710,8 @@ dan perbaikan "Jumlah Partisipan" yang kosong lalu terhapus saat agenda diubah.
 **Unduh draf & jumlah kemungkinan** (2 Jan 2027, tanpa SQL): tombol Unduh Excel di baris simulasi berlaku juga untuk yang belum final. `jadwal-susun-mesin.js` melaporkan `kemungkinan` (log10 hasil kali pilihan letak tiap kotak yang memenuhi
 aturan wajibnya sendiri) dan `ditimbang`; dialog Susun otomatis menampilkannya.
 
+**Perkiraan okupansi tiap simulasi** (2 Jan 2027, tanpa SQL): tombol Okupansi di baris simulasi, `js/jadwal-okupansi.js`. Satu minggu jadwal dihitung dengan `okupansi-hitung.js`; angka 1 semester dikalikan banyaknya tanggal kuliah.
+
 **Okupansi Ruang** — `migrations/20270102000100_pesanruang_okupansi.sql` (setelah `20270101000100`; aman dijalankan ulang), `pesanruang/okupansi.html`, `css/okupansi.css`, `js/okupansi-hitung.js` (tanpa DOM), `js/okupansi.js`:
 - Aplikasi core `okupansi`, akses dasar kosong: superadmin otomatis, dwi.sapto@ & hanifahdwi@ admin; orang lain lewat Pengguna & Akses. Admin Pesan Ruang dan pengelola jadwal tidak otomatis ikut. `pesanruang.saya()` + `okupansi`.
 - RPC `okupansi(dari, sampai)` (paling panjang 800 hari) mengirim pesanan sebagai larik ringkas tanpa PIC/email; semua pengaturan dihitung di browser. Okupansi = menit terpakai / (jam hitung x hari Senin–Sabtu), pesanan bertumpuk dihitung sekali.
@@ -717,4 +719,4 @@ aturan wajibnya sendiri) dan `ditimbang`; dialog Susun otomatis menampilkannya.
 - Setiap `css/okupansi.css` atau `js/okupansi*.js` berubah, naikkan `?v=` di `okupansi.html`. Uji: `38_uji_okupansi.sql` 21, `node tests/uji_okupansi.js` 19, `UJI=uji_ui_okupansi tests/uji_ui_jadwal.sh` 54.
 
 Uji (data rekaan `tests/data_jadwal/benih.sql`): `tests/db_jadwal.sh` (bangun DB + `tests/34_uji_jadwal.sql` 156, `tests/35_uji_jadwal_aturan.sql` 61, `tests/36_uji_jadwal_istirahat.sql` 25, dan `tests/37_uji_jadwal_ruang.sql` 17 pemeriksaan), lalu `node tests/uji_jadwal_aturan.js t 2026-2` (61; termasuk 240 jadwal
-dengan aturan acak halaman = database), `node tests/uji_jadwal_salin.js` (12), `tests/uji_ui_jadwal.sh` (217 + okupansi 54). Regresi dengan migrasi ini: `14` 89, `19` 27, `20` 43, `uji_ui_pesanruang` 77 + multi 17, `16_uji_siporto` 155, `32_uji_beban_mengajar` 149.
+dengan aturan acak halaman = database), `node tests/uji_jadwal_salin.js` (12), `tests/uji_ui_jadwal.sh` (220 + okupansi 54). Regresi dengan migrasi ini: `14` 89, `19` 27, `20` 43, `uji_ui_pesanruang` 77 + multi 17, `16_uji_siporto` 155, `32_uji_beban_mengajar` 149.
